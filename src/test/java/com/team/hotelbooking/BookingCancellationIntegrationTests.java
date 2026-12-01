@@ -131,7 +131,7 @@ class BookingCancellationIntegrationTests {
   }
 
   @Test
-  void shouldRejectPaidStatesAndActivePaymentAttemptsWithoutReleasingInventory() throws Exception {
+  void shouldRejectPaidStatesAndSucceededPaymentWithoutReleasingInventory() throws Exception {
     UUID id = booking();
     for (String state : List.of("CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "NO_SHOW")) {
       jdbc.update("UPDATE bookings SET status = ?::booking_status__t WHERE id = ?", state, id);
@@ -143,24 +143,65 @@ class BookingCancellationIntegrationTests {
     jdbc.update(
         """
         INSERT INTO payment_transactions(id,booking_id,customer_id,amount_vnd,status,payment_url,created_at,expires_at)
-        VALUES (?,?,?,2000005,'PENDING','https://example.test/pay',?,?)
+        VALUES (?,?,?,2000005,'SUCCEEDED','https://example.test/pay',?,?)
         """,
         UUID.randomUUID(),
         id,
         customer,
         java.sql.Timestamp.from(NOW),
         java.sql.Timestamp.from(NOW.plusSeconds(900)));
+    mvc.perform(get("/api/v1/bookings/" + id + "/cancellation").with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(false));
     cancel(id, customer)
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("BOOKING_PAYMENT_IN_PROGRESS"));
-    jdbc.update("UPDATE payment_transactions SET status = 'SUCCEEDED' WHERE booking_id = ?", id);
-    cancel(id, customer).andExpect(status().isConflict());
     assertThat(
             jdbc.queryForObject(
                 "SELECT count(*) FROM inventory_reservations WHERE booking_id = ? AND status = 'HELD'",
                 Long.class,
                 id))
         .isEqualTo(1);
+  }
+
+  @Test
+  void shouldAllowCancellingPendingBookingWithPendingPaymentTransactionAndReleaseInventory()
+      throws Exception {
+    UUID id = booking();
+    UUID paymentId = UUID.randomUUID();
+    jdbc.update(
+        """
+        INSERT INTO payment_transactions(id,booking_id,customer_id,amount_vnd,status,payment_url,created_at,expires_at)
+        VALUES (?,?,?,2000005,'PENDING','https://example.test/pay',?,?)
+        """,
+        paymentId,
+        id,
+        customer,
+        java.sql.Timestamp.from(NOW),
+        java.sql.Timestamp.from(NOW.plusSeconds(900)));
+    mvc.perform(get("/api/v1/bookings/" + id + "/cancellation").with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(true))
+        .andExpect(jsonPath("$.data.refundAmount").value(0));
+    cancel(id, customer)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.cancellation.refundStatus").value("NOT_REQUIRED"));
+    assertThat(
+            jdbc.queryForObject("SELECT status::text FROM bookings WHERE id = ?", String.class, id))
+        .isEqualTo("CANCELLED");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM inventory_reservations WHERE booking_id = ? AND status = 'RELEASED'",
+                Long.class,
+                id))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status::text FROM payment_transactions WHERE id = ?",
+                String.class,
+                paymentId))
+        .isEqualTo("PENDING");
   }
 
   @Test

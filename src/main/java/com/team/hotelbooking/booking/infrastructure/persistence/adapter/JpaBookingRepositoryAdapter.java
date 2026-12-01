@@ -211,6 +211,15 @@ public class JpaBookingRepositoryAdapter implements BookingRepository {
   }
 
   @Override
+  public List<UUID> findExpiredPendingBookingIds(Instant now, int limit) {
+    if (limit <= 0) {
+      return List.of();
+    }
+    return bookingJpaRepository.findExpiredBookingIdsByStatus(
+        BookingJpaEntity.DbStatus.PENDING_PAYMENT, now, PageRequest.of(0, limit));
+  }
+
+  @Override
   public boolean updateStatus(UUID bookingId, Booking.Status status, Instant updatedAt) {
     Optional<BookingJpaEntity> entityOpt = bookingJpaRepository.findById(bookingId);
     if (entityOpt.isEmpty()) {

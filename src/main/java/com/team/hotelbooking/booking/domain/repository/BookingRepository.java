@@ -4,6 +4,7 @@ import com.team.hotelbooking.booking.domain.model.Booking;
 import com.team.hotelbooking.shared.pagination.PageQuery;
 import com.team.hotelbooking.shared.pagination.PageResult;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,6 +32,8 @@ public interface BookingRepository {
       UUID customerId, Booking.Status status, PageQuery pagination);
 
   PageResult<Booking> findByHotelId(UUID hotelId, Booking.Status status, PageQuery pagination);
+
+  List<UUID> findExpiredPendingBookingIds(Instant now, int limit);
 
   boolean updateStatus(UUID bookingId, Booking.Status status, Instant updatedAt);
 }

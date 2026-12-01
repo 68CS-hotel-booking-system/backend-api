@@ -350,6 +350,36 @@ class VnpayPaymentIntegrationTests {
   }
 
   @Test
+  void lateSuccessAfterUnpaidCancellationRegistersRefundWithoutRestoringHold() throws Exception {
+    UUID booking = booking();
+    var payment = payments.create(CUSTOMER, booking, "127.0.0.1");
+    mvc.perform(
+            post("/api/v1/bookings/" + booking + "/cancel")
+                .with(
+                    jwt()
+                        .jwt(token -> token.subject(CUSTOMER.toString()))
+                        .authorities(
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                "ROLE_CUSTOMER"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+    assertThat(bookingStatus(booking)).isEqualTo("CANCELLED");
+
+    assertThat(payments.receiveIpn(ipn(payment.id(), "00", "00")).code()).isEqualTo("00");
+    var result = payments.get(CUSTOMER, payment.id());
+    assertThat(result.status()).isEqualTo("SUCCEEDED");
+    assertThat(result.bookingConfirmed()).isFalse();
+    assertThat(bookingStatus(booking)).isEqualTo("CANCELLED");
+    assertThat(confirmedReservations(booking)).isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT reason FROM payment_refunds WHERE payment_id=?",
+                String.class,
+                payment.id()))
+        .isEqualTo("UNCONFIRMED_PAYMENT");
+  }
+
+  @Test
   void lateReceiptMustRollbackIfRefundCannotBePersistedAndRetrySafely() throws Exception {
     UUID booking = booking();
     var payment = payments.create(CUSTOMER, booking, "127.0.0.1");

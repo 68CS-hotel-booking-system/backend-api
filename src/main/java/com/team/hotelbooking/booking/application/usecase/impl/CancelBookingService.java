@@ -60,11 +60,13 @@ public class CancelBookingService
     var now = clock.instant();
     long amount =
         booking.status() == Booking.Status.CONFIRMED ? payments.paidAmount(booking.id()) : 0;
+    boolean pendingPaymentBlocked =
+        booking.status() == Booking.Status.PENDING_PAYMENT
+            && payments.hasPaymentRisk(booking.id(), now);
     boolean allowed =
         booking.status() == Booking.Status.CONFIRMED
             ? now.isBefore(cutoff(booking)) && amount > 0
-            : booking.status() == Booking.Status.PENDING_PAYMENT
-                && !payments.hasPaymentRisk(booking.id(), now);
+            : booking.status() == Booking.Status.PENDING_PAYMENT && !pendingPaymentBlocked;
     String message =
         allowed
             ? (amount > 0
@@ -72,7 +74,9 @@ public class CancelBookingService
                 : "Hủy đơn chưa thanh toán, không mất phí.")
             : booking.status() == Booking.Status.CONFIRMED
                 ? "Chỉ được hủy đơn đã thanh toán trước giờ nhận phòng và khi đã ghi nhận tiền thanh toán."
-                : "Trạng thái đơn hoặc giao dịch thanh toán không cho phép hủy.";
+                : pendingPaymentBlocked
+                    ? "Đơn đã ghi nhận thanh toán thành công, vui lòng tải lại trang để kiểm tra trạng thái mới nhất."
+                    : "Trạng thái đơn hoặc giao dịch thanh toán không cho phép hủy.";
     return new com.team.hotelbooking.booking.application.result.CancellationQuoteResult(
         allowed, message, booking.version(), amount, booking.currency(), cutoff(booking));
   }

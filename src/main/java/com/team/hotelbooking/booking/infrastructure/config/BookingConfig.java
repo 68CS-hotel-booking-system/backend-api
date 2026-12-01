@@ -98,6 +98,18 @@ public class BookingConfig {
   }
 
   @Bean
+  public com.team.hotelbooking.booking.application.usecase.impl.ExpirePendingBookingsService
+      expirePendingBookingsService(
+          BookingRepository bookings,
+          BookingInventoryPort inventory,
+          com.team.hotelbooking.booking.BookingCancellationPaymentPolicy payments,
+          Clock clock,
+          PlatformTransactionManager manager) {
+    return new com.team.hotelbooking.booking.application.usecase.impl.ExpirePendingBookingsService(
+        bookings, inventory, payments, clock, manager);
+  }
+
+  @Bean
   public CreateBookingUseCase createBookingUseCase(
       com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers,
       BookingRepository bookings,

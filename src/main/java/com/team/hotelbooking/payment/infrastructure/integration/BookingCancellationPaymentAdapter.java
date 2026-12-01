@@ -81,10 +81,9 @@ public class BookingCancellationPaymentAdapter implements BookingCancellationPay
     return jdbc.queryForObject(
         """
         SELECT EXISTS (SELECT 1 FROM payment_transactions WHERE booking_id = ?
-          AND (status = 'SUCCEEDED' OR (status = 'PENDING' AND expires_at > ?)))
+          AND status = 'SUCCEEDED')
         """,
         Boolean.class,
-        bookingId,
-        java.sql.Timestamp.from(now));
+        bookingId);
   }
 }
