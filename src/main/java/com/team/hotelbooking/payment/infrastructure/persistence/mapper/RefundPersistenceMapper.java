@@ -24,6 +24,9 @@ public final class RefundPersistenceMapper {
         e.getStatus(),
         e.getSettlementReference(),
         e.getNote(),
+        e.getRefundChannel() == null ? "VNPAY_ORIGINAL" : e.getRefundChannel(),
+        e.getOriginalTransactionNo(),
+        e.getOriginalPaidAt(),
         e.getCreatedAt(),
         e.getUpdatedAt(),
         e.getCompletedAt(),
@@ -48,6 +51,9 @@ public final class RefundPersistenceMapper {
     e.setStatus(r.status());
     e.setSettlementReference(r.settlementReference());
     e.setNote(r.note());
+    e.setRefundChannel(r.refundChannel() == null ? "VNPAY_ORIGINAL" : r.refundChannel());
+    e.setOriginalTransactionNo(r.originalTransactionNo());
+    e.setOriginalPaidAt(r.originalPaidAt());
     e.setCreatedAt(r.createdAt());
     e.setUpdatedAt(r.updatedAt());
     e.setCompletedAt(r.completedAt());

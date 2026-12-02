@@ -54,9 +54,18 @@ class SubmitComplaintServiceTests {
   }
 
   private void givenBooking(Booking.Status status) {
+    givenBooking(status, null);
+  }
+
+  private void givenBooking(Booking.Status status, Instant expiresAt) {
     Booking booking = mock(Booking.class);
     given(booking.status()).willReturn(status);
-    if (status != Booking.Status.PENDING_PAYMENT) {
+    boolean activePending =
+        status == Booking.Status.PENDING_PAYMENT && (expiresAt == null || expiresAt.isAfter(NOW));
+    if (status == Booking.Status.PENDING_PAYMENT) {
+      given(booking.expiresAt()).willReturn(expiresAt);
+    }
+    if (!activePending) {
       given(booking.id()).willReturn(BOOKING_ID);
       given(booking.hotelId()).willReturn(HOTEL_ID);
     }
@@ -102,16 +111,33 @@ class SubmitComplaintServiceTests {
     }
 
     @Test
-    @DisplayName("Trả 409 BOOKING_NOT_COMPLAINABLE khi booking đang chờ thanh toán")
+    @DisplayName("Trả 409 BOOKING_NOT_COMPLAINABLE khi booking đang chờ thanh toán còn hạn")
     void shouldRejectWhenBookingPendingPayment() {
       // Given
-      givenBooking(Booking.Status.PENDING_PAYMENT);
+      givenBooking(Booking.Status.PENDING_PAYMENT, NOW.plusSeconds(300));
 
       // When & Then
       assertThatThrownBy(() -> service.execute(command()))
           .satisfies(
               ex -> assertThat(codeOf(ex)).isEqualTo(ComplaintErrorCode.BOOKING_NOT_COMPLAINABLE));
       then(complaints).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("Cho phép tạo khiếu nại khi booking PENDING_PAYMENT đã quá hạn giữ chỗ")
+    void shouldCreateOpenComplaintWhenPendingBookingHoldExpired() {
+      // Given
+      givenBooking(Booking.Status.PENDING_PAYMENT, NOW.minusSeconds(1));
+      given(complaints.findOpenComplaintId(BOOKING_ID)).willReturn(Optional.empty());
+      given(complaints.addIfNoneOpen(any())).willReturn(true);
+
+      // When
+      ComplaintResult result = service.execute(command());
+
+      // Then
+      assertThat(result.status()).isEqualTo("OPEN");
+      assertThat(result.bookingId()).isEqualTo(BOOKING_ID);
+      then(complaints).should().addIfNoneOpen(any());
     }
 
     @Test

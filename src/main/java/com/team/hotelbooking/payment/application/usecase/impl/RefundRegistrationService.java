@@ -13,13 +13,17 @@ public class RefundRegistrationService implements RefundRegistrationPort {
     this.refunds = refunds;
   }
 
+  @Override
   public Refund register(
       UUID paymentId,
       PaymentBookingPort.BookingPaymentSnapshot b,
       long amount,
       String currency,
       String reason,
-      String note,
+      String customerNote,
+      String refundChannel,
+      String originalTransactionNo,
+      Instant originalPaidAt,
       Instant now) {
     // Bên gọi giữ khóa booking rồi payment; khóa và ghi nhận tiền/hoàn tiền cùng transaction.
     return refunds
@@ -39,7 +43,10 @@ public class RefundRegistrationService implements RefundRegistrationPort {
                         amount,
                         currency,
                         reason,
-                        note,
+                        customerNote,
+                        refundChannel,
+                        originalTransactionNo,
+                        originalPaidAt,
                         now)));
   }
 }

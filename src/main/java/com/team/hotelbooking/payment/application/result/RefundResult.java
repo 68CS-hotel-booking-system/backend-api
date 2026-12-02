@@ -21,12 +21,68 @@ public record RefundResult(
     String status,
     String settlementReference,
     String note,
+    String refundChannel,
+    String originalTransactionNo,
+    Instant originalPaidAt,
     Instant createdAt,
     Instant updatedAt,
     Instant completedAt,
     long version,
     boolean canProcess,
+    boolean canTriggerVnpayRefund,
     List<Action> history) {
+  public RefundResult(
+      UUID id,
+      UUID paymentId,
+      UUID bookingId,
+      String bookingCode,
+      UUID hotelId,
+      String hotelName,
+      String bookerName,
+      String bookerEmail,
+      String bookerPhone,
+      long amount,
+      String currency,
+      String reason,
+      String customerNote,
+      String status,
+      String settlementReference,
+      String note,
+      Instant createdAt,
+      Instant updatedAt,
+      Instant completedAt,
+      long version,
+      boolean canProcess,
+      List<Action> history) {
+    this(
+        id,
+        paymentId,
+        bookingId,
+        bookingCode,
+        hotelId,
+        hotelName,
+        bookerName,
+        bookerEmail,
+        bookerPhone,
+        amount,
+        currency,
+        reason,
+        customerNote,
+        status,
+        settlementReference,
+        note,
+        "VNPAY_ORIGINAL",
+        null,
+        null,
+        createdAt,
+        updatedAt,
+        completedAt,
+        version,
+        canProcess,
+        false,
+        history);
+  }
+
   public record Action(
       UUID id,
       String fromStatus,
@@ -49,6 +105,15 @@ public record RefundResult(
 
   public static RefundResult from(
       Refund r, String hotelName, boolean canProcess, List<RefundAction> history) {
+    return from(r, hotelName, canProcess, false, history);
+  }
+
+  public static RefundResult from(
+      Refund r,
+      String hotelName,
+      boolean canProcess,
+      boolean canTriggerVnpayRefund,
+      List<RefundAction> history) {
     return new RefundResult(
         r.id(),
         r.paymentId(),
@@ -66,11 +131,15 @@ public record RefundResult(
         r.status().name(),
         r.settlementReference(),
         r.note(),
+        r.refundChannel(),
+        r.originalTransactionNo(),
+        r.originalPaidAt(),
         r.createdAt(),
         r.updatedAt(),
         r.completedAt(),
         r.version(),
         canProcess,
+        canTriggerVnpayRefund,
         history.stream().map(Action::from).toList());
   }
 }

@@ -69,8 +69,19 @@ public class ListManagementHotelsService implements ListManagementHotelsUseCase 
       throw new HotelException(HotelErrorCode.ACCESS_DENIED);
     }
 
-    PageResult<Hotel> result =
-        admin ? hotels.findAll(pagination) : hotels.findManagedByUser(actor.id(), pagination);
+    if (query.ownerId() != null && !admin) {
+      throw new HotelException(HotelErrorCode.ACCESS_DENIED);
+    }
+
+    PageResult<Hotel> result;
+    if (admin) {
+      result =
+          query.ownerId() == null
+              ? hotels.findAll(pagination)
+              : hotels.findByOwnerId(query.ownerId(), pagination);
+    } else {
+      result = hotels.findManagedByUser(actor.id(), pagination);
+    }
 
     return result.map(
         hotel ->

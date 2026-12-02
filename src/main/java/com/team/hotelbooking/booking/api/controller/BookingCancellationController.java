@@ -22,7 +22,13 @@ public class BookingCancellationController {
       long expectedVersion,
       long refundAmount,
       String currency,
-      java.time.Instant cutoff) {
+      java.time.Instant cutoff,
+      String cancellationPolicy,
+      int refundPercent,
+      long cancellationFeeAmount,
+      java.time.Instant freeCancellationUntil,
+      java.time.Instant partialRefundUntil,
+      String refundChannel) {
     static CancellationQuoteResponse from(
         com.team.hotelbooking.booking.application.result.CancellationQuoteResult r) {
       return new CancellationQuoteResponse(
@@ -31,7 +37,13 @@ public class BookingCancellationController {
           r.expectedVersion(),
           r.refundAmount(),
           r.currency(),
-          r.cutoff());
+          r.cutoff(),
+          r.cancellationPolicy(),
+          r.refundPercent(),
+          r.cancellationFeeAmount(),
+          r.freeCancellationUntil(),
+          r.partialRefundUntil(),
+          r.refundChannel());
     }
   }
 

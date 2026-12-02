@@ -8,6 +8,8 @@ public enum FinanceErrorCode implements ErrorCode {
   REFUND_VERSION_CONFLICT("Yêu cầu đã thay đổi. Vui lòng tải lại trước khi xử lý."),
   REFUND_REFERENCE_CONFLICT("Mã giao dịch hoàn tiền đã được ghi nhận."),
   INVALID_REFUND_TRANSITION("Trạng thái hoàn tiền không cho phép thao tác này."),
+  REFUND_GATEWAY_ERROR(
+      "Chưa thể gửi lệnh hoàn tiền tới cổng VNPAY. Vui lòng thử lại hoặc đối soát thủ công."),
   VALIDATION_FAILED("Tham số tìm kiếm hoặc phân trang không hợp lệ."),
   PAYMENT_NOT_FOUND("Không tìm thấy giao dịch hoặc đơn đặt phòng của bạn."),
   PAYMENT_UNAVAILABLE("Thanh toán VNPAY chưa được cấu hình hoặc chưa được bật."),

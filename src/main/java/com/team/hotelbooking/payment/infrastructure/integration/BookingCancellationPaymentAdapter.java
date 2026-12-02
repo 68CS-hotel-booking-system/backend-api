@@ -56,22 +56,40 @@ public class BookingCancellationPaymentAdapter implements BookingCancellationPay
     return new RefundSummary(amount, status);
   }
 
+  @Override
   public RefundSummary registerPaidCancellation(UUID bookingId, String reason, Instant now) {
+    return registerPaidCancellation(bookingId, paidAmount(bookingId), reason, now);
+  }
+
+  @Override
+  public RefundSummary registerPaidCancellation(
+      UUID bookingId, long refundAmount, String reason, Instant now) {
+    if (refundAmount <= 0) {
+      return new RefundSummary(0, "NOT_REQUIRED");
+    }
     // The caller already holds the booking lock, shared with VNPay and check-in.
     var booking = bookings.findBookingForPayment(bookingId).orElseThrow();
+    long remaining = refundAmount;
     for (var payment :
         transactions.findAllByBookingIdAndStatusOrderByIdAsc(
             bookingId,
             com.team.hotelbooking.payment.infrastructure.persistence.entity
                 .PaymentTransactionJpaEntity.Status.SUCCEEDED)) {
+      if (remaining <= 0) break;
+      long allocated = Math.min(remaining, payment.getAmountVnd());
+      if (allocated <= 0) continue;
       registration.register(
           payment.getId(),
           booking,
-          payment.getAmountVnd(),
+          allocated,
           payment.getCurrency(),
           "CUSTOMER_CANCELLATION",
           reason,
+          "VNPAY_ORIGINAL",
+          payment.getProviderTransactionNo(),
+          payment.getPaidAt(),
           now);
+      remaining = Math.subtractExact(remaining, allocated);
     }
     return refundSummary(bookingId);
   }
@@ -81,10 +99,9 @@ public class BookingCancellationPaymentAdapter implements BookingCancellationPay
     return jdbc.queryForObject(
         """
         SELECT EXISTS (SELECT 1 FROM payment_transactions WHERE booking_id = ?
-          AND (status = 'SUCCEEDED' OR (status = 'PENDING' AND expires_at > ?)))
+          AND status = 'SUCCEEDED')
         """,
         Boolean.class,
-        bookingId,
-        java.sql.Timestamp.from(now));
+        bookingId);
   }
 }

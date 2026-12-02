@@ -131,7 +131,7 @@ class BookingCancellationIntegrationTests {
   }
 
   @Test
-  void shouldRejectPaidStatesAndActivePaymentAttemptsWithoutReleasingInventory() throws Exception {
+  void shouldRejectPaidStatesAndSucceededPaymentWithoutReleasingInventory() throws Exception {
     UUID id = booking();
     for (String state : List.of("CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "NO_SHOW")) {
       jdbc.update("UPDATE bookings SET status = ?::booking_status__t WHERE id = ?", state, id);
@@ -143,24 +143,65 @@ class BookingCancellationIntegrationTests {
     jdbc.update(
         """
         INSERT INTO payment_transactions(id,booking_id,customer_id,amount_vnd,status,payment_url,created_at,expires_at)
-        VALUES (?,?,?,2000005,'PENDING','https://example.test/pay',?,?)
+        VALUES (?,?,?,2000005,'SUCCEEDED','https://example.test/pay',?,?)
         """,
         UUID.randomUUID(),
         id,
         customer,
         java.sql.Timestamp.from(NOW),
         java.sql.Timestamp.from(NOW.plusSeconds(900)));
+    mvc.perform(get("/api/v1/bookings/" + id + "/cancellation").with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(false));
     cancel(id, customer)
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("BOOKING_PAYMENT_IN_PROGRESS"));
-    jdbc.update("UPDATE payment_transactions SET status = 'SUCCEEDED' WHERE booking_id = ?", id);
-    cancel(id, customer).andExpect(status().isConflict());
     assertThat(
             jdbc.queryForObject(
                 "SELECT count(*) FROM inventory_reservations WHERE booking_id = ? AND status = 'HELD'",
                 Long.class,
                 id))
         .isEqualTo(1);
+  }
+
+  @Test
+  void shouldAllowCancellingPendingBookingWithPendingPaymentTransactionAndReleaseInventory()
+      throws Exception {
+    UUID id = booking();
+    UUID paymentId = UUID.randomUUID();
+    jdbc.update(
+        """
+        INSERT INTO payment_transactions(id,booking_id,customer_id,amount_vnd,status,payment_url,created_at,expires_at)
+        VALUES (?,?,?,2000005,'PENDING','https://example.test/pay',?,?)
+        """,
+        paymentId,
+        id,
+        customer,
+        java.sql.Timestamp.from(NOW),
+        java.sql.Timestamp.from(NOW.plusSeconds(900)));
+    mvc.perform(get("/api/v1/bookings/" + id + "/cancellation").with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(true))
+        .andExpect(jsonPath("$.data.refundAmount").value(0));
+    cancel(id, customer)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+        .andExpect(jsonPath("$.data.cancellation.refundStatus").value("NOT_REQUIRED"));
+    assertThat(
+            jdbc.queryForObject("SELECT status::text FROM bookings WHERE id = ?", String.class, id))
+        .isEqualTo("CANCELLED");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM inventory_reservations WHERE booking_id = ? AND status = 'RELEASED'",
+                Long.class,
+                id))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status::text FROM payment_transactions WHERE id = ?",
+                String.class,
+                paymentId))
+        .isEqualTo("PENDING");
   }
 
   @Test
@@ -343,6 +384,160 @@ class BookingCancellationIntegrationTests {
         .andExpect(jsonPath("$.data.pendingRefundAmount").value(0))
         .andExpect(jsonPath("$.data.refundedAmount").value(2000005))
         .andExpect(jsonPath("$.data.netCollectedAmount").value(0));
+  }
+
+  @Test
+  void moderatePolicyShouldRefund100Then50Then0AcrossTiersAndUpdateFinanceDashboard()
+      throws Exception {
+    long hotelVersion =
+        jdbc.queryForObject("SELECT version FROM hotels WHERE id=?", Long.class, hotel);
+    mvc.perform(
+            patch("/api/v1/management/hotels/" + hotel)
+                .with(actor(owner, "HOTEL_OWNER"))
+                .contentType("application/json")
+                .content(
+                    "{\"version\":"
+                        + hotelVersion
+                        + ",\"cancellationPolicy\":\"MODERATE\",\"freeCancellationHours\":168,\"partialRefundHours\":48,\"partialRefundPercent\":50}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.cancellationPolicy").value("MODERATE"))
+        .andExpect(jsonPath("$.data.partialRefundPercent").value(50));
+
+    // Tier 1: > 168h before 2027-01-10T07:00:00Z (at NOW = 2027-01-01T00:00:00Z) -> 100%
+    UUID fullId = paidBooking();
+    mvc.perform(
+            get("/api/v1/bookings/" + fullId + "/cancellation").with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(true))
+        .andExpect(jsonPath("$.data.cancellationPolicy").value("MODERATE"))
+        .andExpect(jsonPath("$.data.refundPercent").value(100))
+        .andExpect(jsonPath("$.data.refundAmount").value(2000005))
+        .andExpect(jsonPath("$.data.cancellationFeeAmount").value(0))
+        .andExpect(jsonPath("$.data.refundChannel").value("VNPAY_ORIGINAL"));
+    paidCancel(fullId)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.cancellation.refundAmount").value(2000005))
+        .andExpect(jsonPath("$.data.cancellation.cancellationFeeAmount").value(0));
+
+    // Tier 2: 4 days before check-in (between 48h and 168h) -> 50% (1,000,002)
+    UUID partialId = paidBooking();
+    given(clock.instant()).willReturn(Instant.parse("2027-01-06T07:00:00Z"));
+    mvc.perform(
+            get("/api/v1/bookings/" + partialId + "/cancellation")
+                .with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(true))
+        .andExpect(jsonPath("$.data.refundPercent").value(50))
+        .andExpect(jsonPath("$.data.refundAmount").value(1000002))
+        .andExpect(jsonPath("$.data.cancellationFeeAmount").value(1000003));
+    long partialVersion =
+        jdbc.queryForObject("SELECT version FROM bookings WHERE id=?", Long.class, partialId);
+    mvc.perform(
+            post("/api/v1/bookings/" + partialId + "/cancel")
+                .with(actor(customer, "CUSTOMER"))
+                .contentType("application/json")
+                .content(
+                    "{\"expectedVersion\":"
+                        + partialVersion
+                        + ",\"expectedRefundAmount\":1000002}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.cancellation.refundStatus").value("PENDING"))
+        .andExpect(jsonPath("$.data.cancellation.refundAmount").value(1000002))
+        .andExpect(jsonPath("$.data.cancellation.cancellationFeeAmount").value(1000003));
+
+    UUID partialRefundId = refund(partialId);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT amount FROM payment_refunds WHERE id=?", Long.class, partialRefundId))
+        .isEqualTo(1000002L);
+    process(partialRefundId, admin, "ADMIN", "PROCESSING", 0, null).andExpect(status().isOk());
+    process(partialRefundId, admin, "ADMIN", "COMPLETED", 1, "VNP-PART-" + UUID.randomUUID())
+        .andExpect(status().isOk());
+
+    // Tier 3: 12h before check-in (< 48h) -> 0%, no payment_refunds row created
+    given(clock.instant()).willReturn(NOW);
+    UUID zeroId = paidBooking();
+    given(clock.instant()).willReturn(Instant.parse("2027-01-09T19:00:00Z"));
+    mvc.perform(
+            get("/api/v1/bookings/" + zeroId + "/cancellation").with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(true))
+        .andExpect(jsonPath("$.data.refundPercent").value(0))
+        .andExpect(jsonPath("$.data.refundAmount").value(0))
+        .andExpect(jsonPath("$.data.cancellationFeeAmount").value(2000005));
+    long zeroVersion =
+        jdbc.queryForObject("SELECT version FROM bookings WHERE id=?", Long.class, zeroId);
+    mvc.perform(
+            post("/api/v1/bookings/" + zeroId + "/cancel")
+                .with(actor(customer, "CUSTOMER"))
+                .contentType("application/json")
+                .content("{\"expectedVersion\":" + zeroVersion + ",\"expectedRefundAmount\":0}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.cancellation.refundStatus").value("NOT_REQUIRED"))
+        .andExpect(jsonPath("$.data.cancellation.refundAmount").value(0))
+        .andExpect(jsonPath("$.data.cancellation.cancellationFeeAmount").value(2000005));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM payment_refunds WHERE booking_id=?", Long.class, zeroId))
+        .isZero();
+    // 3 bookings x 2,000,005 = 6,000,015 collected; full (2,000,005 pending) + partial (1,000,002
+    // completed)
+    mvc.perform(get("/api/v1/finance/dashboard").with(actor(owner, "HOTEL_OWNER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.pendingRefundAmount").value(2000005))
+        .andExpect(jsonPath("$.data.refundedAmount").value(1000002))
+        .andExpect(jsonPath("$.data.netCollectedAmount").value(5000013));
+  }
+
+  @Test
+  void changingHotelPolicyMustNotAffectExistingBookingsAndStaleTierQuoteMustConflict()
+      throws Exception {
+    UUID id = paidBooking();
+    long hotelVersion =
+        jdbc.queryForObject("SELECT version FROM hotels WHERE id=?", Long.class, hotel);
+    mvc.perform(
+            patch("/api/v1/management/hotels/" + hotel)
+                .with(actor(owner, "HOTEL_OWNER"))
+                .contentType("application/json")
+                .content(
+                    "{\"version\":"
+                        + hotelVersion
+                        + ",\"cancellationPolicy\":\"NON_REFUNDABLE\",\"freeCancellationHours\":0,\"partialRefundHours\":0,\"partialRefundPercent\":0}"))
+        .andExpect(status().isOk());
+
+    // Old booking kept its FLEXIBLE snapshot (still refunds 100% before 24h)
+    mvc.perform(get("/api/v1/bookings/" + id + "/cancellation").with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.cancellationPolicy").value("FLEXIBLE"))
+        .andExpect(jsonPath("$.data.refundAmount").value(2000005));
+
+    // Advance clock across FLEXIBLE 24h boundary -> old 100% quote is stale (409)
+    given(clock.instant()).willReturn(Instant.parse("2027-01-09T12:00:00Z"));
+    paidCancel(id).andExpect(status().isConflict());
+    // Cancel old booking with updated 0-refund quote so room C01 is released for next booking
+    long staleBookingVersion =
+        jdbc.queryForObject("SELECT version FROM bookings WHERE id=?", Long.class, id);
+    mvc.perform(
+            post("/api/v1/bookings/" + id + "/cancel")
+                .with(actor(customer, "CUSTOMER"))
+                .contentType("application/json")
+                .content(
+                    "{\"expectedVersion\":" + staleBookingVersion + ",\"expectedRefundAmount\":0}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.cancellation.refundAmount").value(0));
+
+    // Non-refundable booking created after update refunds 0% with no refund record
+    given(clock.instant()).willReturn(NOW);
+    UUID nonRefundId = paidBooking();
+    mvc.perform(
+            get("/api/v1/bookings/" + nonRefundId + "/cancellation")
+                .with(actor(customer, "CUSTOMER")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.canCancel").value(true))
+        .andExpect(jsonPath("$.data.cancellationPolicy").value("NON_REFUNDABLE"))
+        .andExpect(jsonPath("$.data.refundPercent").value(0))
+        .andExpect(jsonPath("$.data.refundAmount").value(0))
+        .andExpect(jsonPath("$.data.cancellationFeeAmount").value(2000005));
   }
 
   @Test

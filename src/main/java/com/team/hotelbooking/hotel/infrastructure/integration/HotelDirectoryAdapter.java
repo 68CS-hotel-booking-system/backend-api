@@ -103,7 +103,11 @@ public class HotelDirectoryAdapter implements HotelDirectory {
                     h.getName(),
                     h.getCheckInTime(),
                     h.getCheckOutTime(),
-                    h.isActive()));
+                    h.isActive(),
+                    h.getCancellationPolicy() == null ? "FLEXIBLE" : h.getCancellationPolicy(),
+                    h.getFreeCancellationHours(),
+                    h.getPartialRefundHours(),
+                    (int) h.getPartialRefundPercent()));
   }
 
   @Override

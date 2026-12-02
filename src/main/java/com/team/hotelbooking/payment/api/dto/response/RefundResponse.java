@@ -21,11 +21,15 @@ public record RefundResponse(
     String status,
     String settlementReference,
     String note,
+    String refundChannel,
+    String originalTransactionNo,
+    Instant originalPaidAt,
     Instant createdAt,
     Instant updatedAt,
     Instant completedAt,
     long version,
     boolean canProcess,
+    boolean canTriggerVnpayRefund,
     List<Action> history) {
   public record Action(
       UUID id,
@@ -54,11 +58,15 @@ public record RefundResponse(
         r.status(),
         r.settlementReference(),
         r.note(),
+        r.refundChannel(),
+        r.originalTransactionNo(),
+        r.originalPaidAt(),
         r.createdAt(),
         r.updatedAt(),
         r.completedAt(),
         r.version(),
         r.canProcess(),
+        r.canTriggerVnpayRefund(),
         r.history().stream()
             .map(
                 a ->

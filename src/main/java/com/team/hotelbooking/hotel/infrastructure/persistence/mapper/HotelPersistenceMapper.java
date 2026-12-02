@@ -1,5 +1,6 @@
 package com.team.hotelbooking.hotel.infrastructure.persistence.mapper;
 
+import com.team.hotelbooking.hotel.domain.model.CancellationPolicy;
 import com.team.hotelbooking.hotel.domain.model.Hotel;
 import com.team.hotelbooking.hotel.infrastructure.persistence.entity.HotelJpaEntity;
 
@@ -24,6 +25,10 @@ public final class HotelPersistenceMapper {
     entity.setStarRating(hotel.starRating());
     entity.setCheckInTime(hotel.checkInTime());
     entity.setCheckOutTime(hotel.checkOutTime());
+    entity.setCancellationPolicy(hotel.cancellationPolicy().type().name());
+    entity.setFreeCancellationHours(hotel.cancellationPolicy().freeCancellationHours());
+    entity.setPartialRefundHours(hotel.cancellationPolicy().partialRefundHours());
+    entity.setPartialRefundPercent((short) hotel.cancellationPolicy().partialRefundPercent());
     entity.setStatus(HotelJpaEntity.DbStatus.valueOf(hotel.status().name()));
     entity.setCreatedAt(hotel.createdAt());
     entity.setUpdatedAt(hotel.updatedAt());
@@ -45,10 +50,20 @@ public final class HotelPersistenceMapper {
     entity.setStarRating(hotel.starRating());
     entity.setCheckInTime(hotel.checkInTime());
     entity.setCheckOutTime(hotel.checkOutTime());
+    entity.setCancellationPolicy(hotel.cancellationPolicy().type().name());
+    entity.setFreeCancellationHours(hotel.cancellationPolicy().freeCancellationHours());
+    entity.setPartialRefundHours(hotel.cancellationPolicy().partialRefundHours());
+    entity.setPartialRefundPercent((short) hotel.cancellationPolicy().partialRefundPercent());
     entity.setUpdatedAt(hotel.updatedAt());
   }
 
   public static Hotel toDomain(HotelJpaEntity entity) {
+    CancellationPolicy policy =
+        CancellationPolicy.parse(
+            entity.getCancellationPolicy() == null ? "FLEXIBLE" : entity.getCancellationPolicy(),
+            entity.getFreeCancellationHours(),
+            entity.getPartialRefundHours(),
+            (int) entity.getPartialRefundPercent());
     return new Hotel(
         entity.getId(),
         entity.getOwnerId(),
@@ -64,6 +79,7 @@ public final class HotelPersistenceMapper {
         entity.getStarRating(),
         entity.getCheckInTime(),
         entity.getCheckOutTime(),
+        policy,
         Hotel.Status.valueOf(entity.getStatus().name()),
         entity.getCreatedAt(),
         entity.getUpdatedAt(),

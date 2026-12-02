@@ -48,14 +48,22 @@ public class ManagementHotelController {
   private final PaginationSupport paginationSupport;
 
   @GetMapping
+  @Operation(
+      summary = "Danh sách khách sạn trong phạm vi quản lý",
+      description =
+          "Admin có thể truyền ownerId để lọc khách sạn theo chủ sở hữu trước khi phân trang."
+              + " Owner và nhân viên không được truyền ownerId (403); khi không truyền thì giữ"
+              + " phạm vi khách sạn sở hữu/được phân công. ownerId hợp lệ nhưng không có khách"
+              + " sạn trả danh sách rỗng.")
   @PreAuthorize("isAuthenticated()")
   public ResponseEntity<ApiResponse<PageResponse<ManagementHotelResponse>>> listHotels(
       @RequestParam(name = "page", required = false) Integer page,
       @RequestParam(name = "size", required = false) Integer size,
+      @RequestParam(name = "ownerId", required = false) UUID ownerId,
       Principal principal) {
     PageQuery pagination = paginationSupport.resolve(page, size);
     ListManagementHotelsQuery query =
-        new ListManagementHotelsQuery(UUID.fromString(principal.getName()), pagination);
+        new ListManagementHotelsQuery(UUID.fromString(principal.getName()), pagination, ownerId);
 
     PageResult<ManagementHotelResult> result = listManagementHotelsUseCase.execute(query);
 
@@ -139,6 +147,10 @@ public class ManagementHotelController {
             request.starRating(),
             request.checkInTime(),
             request.checkOutTime(),
+            request.cancellationPolicy(),
+            request.freeCancellationHours(),
+            request.partialRefundHours(),
+            request.partialRefundPercent(),
             request.version());
 
     ManagementHotelResult result = updateHotelUseCase.execute(command);

@@ -158,7 +158,11 @@ public final class CalculateStayQuoteService implements CalculateStayQuoteUseCas
             subtotalAmount,
             discountAmount,
             totalAmount,
-            List.copyOf(itemQuotes));
+            List.copyOf(itemQuotes),
+            hotel.cancellationPolicy(),
+            hotel.freeCancellationHours(),
+            hotel.partialRefundHours(),
+            hotel.partialRefundPercent());
 
     return StayQuoteResult.from(quote);
   }

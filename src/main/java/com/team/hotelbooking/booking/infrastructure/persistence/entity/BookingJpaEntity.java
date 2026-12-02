@@ -131,6 +131,24 @@ public class BookingJpaEntity {
   @Column(name = "expires_at")
   private Instant expiresAt;
 
+  @Column(name = "cancellation_policy_snapshot", nullable = false, length = 20)
+  private String cancellationPolicySnapshot = "FLEXIBLE";
+
+  @Column(name = "free_cancellation_until")
+  private Instant freeCancellationUntil;
+
+  @Column(name = "partial_refund_until")
+  private Instant partialRefundUntil;
+
+  @Column(name = "partial_refund_percent", nullable = false)
+  private short partialRefundPercent = 0;
+
+  @Column(name = "cancellation_fee_amount", nullable = false)
+  private long cancellationFeeAmount = 0;
+
+  @Column(name = "refund_amount_snapshot", nullable = false)
+  private long refundAmountSnapshot = 0;
+
   @Column(name = "created_at", nullable = false)
   private Instant createdAt;
 

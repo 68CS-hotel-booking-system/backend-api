@@ -32,6 +32,19 @@ public interface BookingJpaRepository extends JpaRepository<BookingJpaEntity, UU
   Page<BookingJpaEntity> findByHotelIdAndStatus(
       UUID hotelId, BookingJpaEntity.DbStatus status, Pageable pageable);
 
+  @org.springframework.data.jpa.repository.Query(
+      """
+      select b.id from BookingJpaEntity b
+      where b.status = :status
+        and b.expiresAt is not null
+        and b.expiresAt <= :now
+      order by b.expiresAt asc
+      """)
+  java.util.List<UUID> findExpiredBookingIdsByStatus(
+      @org.springframework.data.repository.query.Param("status") BookingJpaEntity.DbStatus status,
+      @org.springframework.data.repository.query.Param("now") java.time.Instant now,
+      Pageable pageable);
+
   @org.springframework.data.jpa.repository.Modifying
   @org.springframework.data.jpa.repository.Query(
       """

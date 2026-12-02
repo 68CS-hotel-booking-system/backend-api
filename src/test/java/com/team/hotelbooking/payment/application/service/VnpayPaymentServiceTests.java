@@ -268,6 +268,9 @@ class VnpayPaymentServiceTests {
             eq("VND"),
             eq("UNCONFIRMED_PAYMENT"),
             isNull(),
+            eq("VNPAY_ORIGINAL"),
+            eq("12345"),
+            eq(now),
             eq(now));
     assertThat(service.receiveIpn(signedIpn()).code()).isEqualTo("02");
     verifyNoMoreInteractions(refunds);
@@ -289,6 +292,9 @@ class VnpayPaymentServiceTests {
             eq("VND"),
             eq("UNCONFIRMED_PAYMENT"),
             isNull(),
+            eq("VNPAY_ORIGINAL"),
+            eq("12345"),
+            eq(now),
             eq(now));
   }
 
