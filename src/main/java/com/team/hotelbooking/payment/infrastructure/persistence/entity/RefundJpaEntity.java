@@ -51,6 +51,14 @@ public class RefundJpaEntity {
   @Column(length = 1000)
   private String note;
 
+  @Column(length = 20, nullable = false)
+  private String refundChannel = "VNPAY_ORIGINAL";
+
+  @Column(length = 64)
+  private String originalTransactionNo;
+
+  private Instant originalPaidAt;
+
   private Instant createdAt;
   private Instant updatedAt;
   private Instant completedAt;

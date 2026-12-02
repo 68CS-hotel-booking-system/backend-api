@@ -7,5 +7,9 @@ public interface RefundAccessPort {
 
   Map<UUID, String> hotels(UUID ownerId);
 
+  default Optional<Long> originalPaymentAmount(UUID paymentId) {
+    return Optional.empty();
+  }
+
   record Viewer(boolean active, boolean verified, boolean admin, boolean owner) {}
 }

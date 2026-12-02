@@ -25,6 +25,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -161,6 +162,25 @@ public final class CreateBookingService implements CreateBookingUseCase {
                             .toList()))
             .toList();
 
+    Instant checkInAt =
+        quote
+            .checkIn()
+            .atTime(quote.standardCheckInTime())
+            .atZone(com.team.hotelbooking.shared.time.BusinessTime.ZONE)
+            .toInstant();
+    String policyType =
+        quote.cancellationPolicy() == null ? "FLEXIBLE" : quote.cancellationPolicy();
+    Instant freeCancellationUntil =
+        ("FLEXIBLE".equals(policyType) || "MODERATE".equals(policyType))
+                && quote.freeCancellationHours() > 0
+            ? checkInAt.minus(quote.freeCancellationHours(), ChronoUnit.HOURS)
+            : null;
+    Instant partialRefundUntil =
+        "MODERATE".equals(policyType) && quote.partialRefundHours() > 0
+            ? checkInAt.minus(quote.partialRefundHours(), ChronoUnit.HOURS)
+            : null;
+    int partialRefundPercent = "MODERATE".equals(policyType) ? quote.partialRefundPercent() : 0;
+
     Booking booking =
         Booking.createPendingPayment(
             bookingId,
@@ -191,7 +211,11 @@ public final class CreateBookingService implements CreateBookingUseCase {
             expiresAt,
             now,
             domainItems,
-            idempotencyKey);
+            idempotencyKey,
+            policyType,
+            freeCancellationUntil,
+            partialRefundUntil,
+            partialRefundPercent);
 
     Booking saved = bookings.add(booking);
     vouchers.reserve(

@@ -30,7 +30,7 @@ public class FinanceExceptionHandler {
               INVALID_PAYMENT_AMOUNT ->
               HttpStatus.BAD_REQUEST;
           case PAYMENT_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-          case PAYMENT_QR_UNAVAILABLE -> HttpStatus.BAD_GATEWAY;
+          case PAYMENT_QR_UNAVAILABLE, REFUND_GATEWAY_ERROR -> HttpStatus.BAD_GATEWAY;
           case REFUND_VERSION_CONFLICT,
               REFUND_REFERENCE_CONFLICT,
               INVALID_REFUND_TRANSITION,

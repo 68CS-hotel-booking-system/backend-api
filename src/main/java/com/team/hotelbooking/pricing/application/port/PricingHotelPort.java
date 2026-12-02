@@ -17,7 +17,18 @@ public interface PricingHotelPort {
   // Theo lô cho tìm kiếm: chỉ loại phòng đang bán thuộc khách sạn ACTIVE, giống điều kiện báo giá.
   List<RoomTypePricingSnapshot> findActiveRoomTypes(Collection<UUID> roomTypeIds);
 
-  record HotelPricingSnapshot(UUID id, LocalTime checkInTime, LocalTime checkOutTime) {}
+  record HotelPricingSnapshot(
+      UUID id,
+      LocalTime checkInTime,
+      LocalTime checkOutTime,
+      String cancellationPolicy,
+      int freeCancellationHours,
+      int partialRefundHours,
+      int partialRefundPercent) {
+    public HotelPricingSnapshot(UUID id, LocalTime checkInTime, LocalTime checkOutTime) {
+      this(id, checkInTime, checkOutTime, "FLEXIBLE", 24, 0, 0);
+    }
+  }
 
   record RoomTypePricingSnapshot(
       UUID id,

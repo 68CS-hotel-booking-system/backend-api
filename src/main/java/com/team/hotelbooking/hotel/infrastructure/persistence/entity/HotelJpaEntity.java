@@ -72,6 +72,18 @@ public class HotelJpaEntity {
   @Column(name = "check_out_time", nullable = false)
   private LocalTime checkOutTime;
 
+  @Column(name = "cancellation_policy", nullable = false, length = 20)
+  private String cancellationPolicy = "FLEXIBLE";
+
+  @Column(name = "free_cancellation_hours", nullable = false)
+  private int freeCancellationHours = 24;
+
+  @Column(name = "partial_refund_hours", nullable = false)
+  private int partialRefundHours = 0;
+
+  @Column(name = "partial_refund_percent", nullable = false)
+  private short partialRefundPercent = 0;
+
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(nullable = false, columnDefinition = "hotel_status__t")

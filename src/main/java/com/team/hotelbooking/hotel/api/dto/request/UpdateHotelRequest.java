@@ -80,6 +80,22 @@ public record UpdateHotelRequest(
     @Schema(description = "Giờ trả phòng, định dạng HH:mm:ss.", example = "12:00:00")
         LocalTime checkOutTime,
     @Schema(
+            description = "Loại chính sách hủy (FLEXIBLE, MODERATE, NON_REFUNDABLE).",
+            example = "MODERATE")
+        String cancellationPolicy,
+    @Schema(description = "Số giờ hủy miễn phí (hoàn 100%) trước giờ nhận phòng.", example = "168")
+        @Min(value = 0, message = "Số giờ hủy miễn phí phải lớn hơn hoặc bằng 0.")
+        @Max(value = 720, message = "Số giờ hủy miễn phí tối đa 720 giờ.")
+        Integer freeCancellationHours,
+    @Schema(description = "Số giờ hủy hoàn một phần (chính sách MODERATE).", example = "48")
+        @Min(value = 0, message = "Số giờ hoàn một phần phải lớn hơn hoặc bằng 0.")
+        @Max(value = 719, message = "Số giờ hoàn một phần tối đa 719 giờ.")
+        Integer partialRefundHours,
+    @Schema(description = "Phần trăm hoàn tiền ở bậc hoàn một phần (1-99%).", example = "50")
+        @Min(value = 0, message = "Phần trăm hoàn một phần phải từ 0 đến 99%.")
+        @Max(value = 99, message = "Phần trăm hoàn một phần tối đa 99%.")
+        Integer partialRefundPercent,
+    @Schema(
             description = "Version đã đọc từ API quản lý; lệch với dữ liệu hiện tại thì trả 409.",
             example = "3",
             requiredMode = Schema.RequiredMode.REQUIRED)

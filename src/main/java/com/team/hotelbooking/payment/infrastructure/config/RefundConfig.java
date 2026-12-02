@@ -22,8 +22,9 @@ public class RefundConfig {
       RefundRepository refunds,
       RefundAccessPort access,
       Clock clock,
-      PaginationProperties pagination) {
-    return new RefundService(refunds, access, clock, pagination.maxSize());
+      PaginationProperties pagination,
+      VnpayGateway vnpayGateway) {
+    return new RefundService(refunds, access, clock, pagination.maxSize(), vnpayGateway);
   }
 
   @Bean
@@ -32,8 +33,9 @@ public class RefundConfig {
       RefundAccessPort access,
       Clock clock,
       PaginationProperties pagination,
+      VnpayGateway vnpayGateway,
       PlatformTransactionManager manager) {
-    var service = service(refunds, access, clock, pagination);
+    var service = service(refunds, access, clock, pagination, vnpayGateway);
     var tx = new TransactionTemplate(manager);
     tx.setReadOnly(true);
     return q -> Objects.requireNonNull(tx.execute(s -> service.execute(q)));
@@ -45,8 +47,9 @@ public class RefundConfig {
       RefundAccessPort access,
       Clock clock,
       PaginationProperties pagination,
+      VnpayGateway vnpayGateway,
       PlatformTransactionManager manager) {
-    var service = service(refunds, access, clock, pagination);
+    var service = service(refunds, access, clock, pagination, vnpayGateway);
     var tx = new TransactionTemplate(manager);
     tx.setReadOnly(true);
     return q -> Objects.requireNonNull(tx.execute(s -> service.execute(q)));
@@ -58,9 +61,57 @@ public class RefundConfig {
       RefundAccessPort access,
       Clock clock,
       PaginationProperties pagination,
+      VnpayGateway vnpayGateway,
       PlatformTransactionManager manager) {
-    var service = service(refunds, access, clock, pagination);
+    var service = service(refunds, access, clock, pagination, vnpayGateway);
     var tx = new TransactionTemplate(manager);
     return q -> Objects.requireNonNull(tx.execute(s -> service.execute(q)));
+  }
+
+  @Bean
+  ProcessVnpayRefundUseCase processVnpayRefundUseCase(
+      RefundRepository refunds,
+      RefundAccessPort access,
+      Clock clock,
+      PaginationProperties pagination,
+      VnpayGateway vnpayGateway,
+      PlatformTransactionManager manager) {
+    var service = service(refunds, access, clock, pagination, vnpayGateway);
+    var readTx = new TransactionTemplate(manager);
+    readTx.setReadOnly(true);
+    var writeTx = new TransactionTemplate(manager);
+    return q -> {
+      var prep = Objects.requireNonNull(readTx.execute(s -> service.prepareVnpayRefund(q)));
+      var r = prep.refund();
+      var response =
+          vnpayGateway.refund(
+              new VnpayGateway.VnpayRefundRequest(
+                  r.paymentId(),
+                  r.amount(),
+                  prep.partial(),
+                  r.originalTransactionNo(),
+                  r.originalPaidAt(),
+                  q.actorId().toString(),
+                  clock.instant(),
+                  q.ipAddress(),
+                  "Hoan tien don " + r.bookingCode()));
+      if (!response.success()) {
+        throw new com.team.hotelbooking.payment.domain.exception.FinanceException(
+            com.team.hotelbooking.payment.domain.exception.FinanceErrorCode.REFUND_GATEWAY_ERROR,
+            "VNPAY từ chối lệnh hoàn tiền (mã "
+                + response.responseCode()
+                + "): "
+                + response.message());
+      }
+      return Objects.requireNonNull(
+          writeTx.execute(
+              s ->
+                  service.completePreparedVnpayRefund(
+                      q.actorId(),
+                      r.id(),
+                      q.expectedVersion(),
+                      response.transactionNo(),
+                      prep.note())));
+    };
   }
 }

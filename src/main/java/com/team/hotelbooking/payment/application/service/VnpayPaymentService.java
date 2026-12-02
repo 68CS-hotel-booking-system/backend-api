@@ -225,6 +225,9 @@ public class VnpayPaymentService {
           payment.getCurrency(),
           "UNCONFIRMED_PAYMENT",
           null,
+          "VNPAY_ORIGINAL",
+          payment.getProviderTransactionNo(),
+          payment.getPaidAt(),
           now);
     return VnpayIpnResult.of("00");
   }

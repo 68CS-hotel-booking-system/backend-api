@@ -25,7 +25,11 @@ public record StayQuoteResponse(
     long subtotalAmount,
     long discountAmount,
     long totalAmount,
-    List<ItemQuoteResponse> items) {
+    List<ItemQuoteResponse> items,
+    String cancellationPolicy,
+    int freeCancellationHours,
+    int partialRefundHours,
+    int partialRefundPercent) {
 
   public record ItemQuoteResponse(
       UUID roomTypeId,
@@ -86,6 +90,10 @@ public record StayQuoteResponse(
         result.subtotalAmount(),
         result.discountAmount(),
         result.totalAmount(),
-        result.items().stream().map(ItemQuoteResponse::from).toList());
+        result.items().stream().map(ItemQuoteResponse::from).toList(),
+        result.cancellationPolicy(),
+        result.freeCancellationHours(),
+        result.partialRefundHours(),
+        result.partialRefundPercent());
   }
 }

@@ -147,6 +147,10 @@ public class ManagementHotelController {
             request.starRating(),
             request.checkInTime(),
             request.checkOutTime(),
+            request.cancellationPolicy(),
+            request.freeCancellationHours(),
+            request.partialRefundHours(),
+            request.partialRefundPercent(),
             request.version());
 
     ManagementHotelResult result = updateHotelUseCase.execute(command);

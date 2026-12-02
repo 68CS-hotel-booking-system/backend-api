@@ -116,6 +116,10 @@ class PublicHotelIntegrationTests {
               "starRating",
               "checkInTime",
               "checkOutTime",
+              "cancellationPolicy",
+              "freeCancellationHours",
+              "partialRefundHours",
+              "partialRefundPercent",
               "amenities",
               "acceptingBookings"),
           fields);

@@ -20,6 +20,7 @@ public class RefundController {
   private final ListRefundsUseCase list;
   private final GetRefundUseCase get;
   private final ProcessRefundUseCase process;
+  private final ProcessVnpayRefundUseCase vnpayRefund;
   private final PaginationSupport pagination;
 
   @GetMapping({"/api/v1/management/refunds", "/api/v1/me/refunds"})
@@ -88,5 +89,28 @@ public class RefundController {
         .header("Cache-Control", "no-store")
         .body(
             ApiResponse.success("Đã cập nhật tiến trình hoàn tiền.", RefundResponse.from(result)));
+  }
+
+  public record VnpayRefundRequest(
+      @Size(max = 1000) String note, @NotNull @Min(0) Long expectedVersion) {}
+
+  @PostMapping("/api/v1/admin/refunds/{id}/vnpay-refund")
+  @PreAuthorize("hasRole('ADMIN')")
+  public ResponseEntity<ApiResponse<RefundResponse>> vnpayRefund(
+      @PathVariable("id") UUID id,
+      @Valid @RequestBody VnpayRefundRequest body,
+      jakarta.servlet.http.HttpServletRequest request,
+      Principal principal) {
+    String ip = request.getRemoteAddr();
+    if ("::1".equals(ip) || "0:0:0:0:0:0:0:1".equals(ip)) ip = "127.0.0.1";
+    var result =
+        vnpayRefund.execute(
+            new ProcessVnpayRefundCommand(
+                UUID.fromString(principal.getName()), id, body.note(), body.expectedVersion(), ip));
+    return ResponseEntity.ok()
+        .header("Cache-Control", "no-store")
+        .body(
+            ApiResponse.success(
+                "Đã gửi lệnh hoàn tiền qua VNPAY thành công.", RefundResponse.from(result)));
   }
 }

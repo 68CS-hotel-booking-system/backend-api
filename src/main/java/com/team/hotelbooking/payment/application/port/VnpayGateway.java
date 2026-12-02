@@ -26,4 +26,23 @@ public interface VnpayGateway {
       Instant createdAt,
       Instant expiresAt,
       String ipAddress);
+
+  default VnpayRefundResponse refund(VnpayRefundRequest request) {
+    throw new com.team.hotelbooking.payment.domain.exception.FinanceException(
+        com.team.hotelbooking.payment.domain.exception.FinanceErrorCode.PAYMENT_UNAVAILABLE);
+  }
+
+  record VnpayRefundRequest(
+      UUID paymentId,
+      long refundAmountVnd,
+      boolean partial,
+      String originalTransactionNo,
+      Instant originalPaidAt,
+      String createdBy,
+      Instant requestedAt,
+      String ipAddress,
+      String orderInfo) {}
+
+  record VnpayRefundResponse(
+      boolean success, String responseCode, String message, String transactionNo) {}
 }

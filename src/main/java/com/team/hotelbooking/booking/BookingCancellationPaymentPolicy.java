@@ -12,5 +12,10 @@ public interface BookingCancellationPaymentPolicy {
 
   RefundSummary registerPaidCancellation(UUID bookingId, String reason, Instant now);
 
+  default RefundSummary registerPaidCancellation(
+      UUID bookingId, long refundAmount, String reason, Instant now) {
+    return registerPaidCancellation(bookingId, reason, now);
+  }
+
   record RefundSummary(long amount, String status) {}
 }

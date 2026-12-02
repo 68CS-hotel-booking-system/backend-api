@@ -97,6 +97,10 @@ public class BookingPricingAdapter implements BookingPricingPort {
                         item.nightlyPrices().stream()
                             .map(np -> new CalculatedNightlyPrice(np.stayDate(), np.unitPrice()))
                             .toList()))
-            .toList());
+            .toList(),
+        snapshot.cancellationPolicy(),
+        snapshot.freeCancellationHours(),
+        snapshot.partialRefundHours(),
+        snapshot.partialRefundPercent());
   }
 }

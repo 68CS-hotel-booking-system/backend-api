@@ -16,6 +16,16 @@ public interface BookingRepository {
 
   void cancelConfirmed(UUID bookingId, Instant now, UUID actorId, String reason);
 
+  default void cancelConfirmed(
+      UUID bookingId,
+      Instant now,
+      UUID actorId,
+      String reason,
+      long cancellationFeeAmount,
+      long refundAmountSnapshot) {
+    cancelConfirmed(bookingId, now, actorId, reason);
+  }
+
   Optional<Booking> findById(UUID bookingId);
 
   Optional<Booking> lockById(UUID bookingId);

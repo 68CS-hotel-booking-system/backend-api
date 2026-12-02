@@ -49,7 +49,57 @@ public interface BookingPricingPort {
       long subtotalAmount,
       long discountAmount,
       long totalAmount,
-      List<CalculatedItemQuote> items) {}
+      List<CalculatedItemQuote> items,
+      String cancellationPolicy,
+      int freeCancellationHours,
+      int partialRefundHours,
+      int partialRefundPercent) {
+    public CalculatedStayQuote(
+        UUID hotelId,
+        LocalDate checkIn,
+        LocalDate checkOut,
+        int days,
+        int nights,
+        LocalTime standardCheckInTime,
+        LocalTime standardCheckOutTime,
+        LocalTime expectedCheckInTime,
+        LocalTime expectedCheckOutTime,
+        String currency,
+        long roomSubtotalAmount,
+        long earlyCheckInSurchargeAmount,
+        long lateCheckOutSurchargeAmount,
+        long extraGuestSurchargeAmount,
+        long surchargeAmount,
+        long subtotalAmount,
+        long discountAmount,
+        long totalAmount,
+        List<CalculatedItemQuote> items) {
+      this(
+          hotelId,
+          checkIn,
+          checkOut,
+          days,
+          nights,
+          standardCheckInTime,
+          standardCheckOutTime,
+          expectedCheckInTime,
+          expectedCheckOutTime,
+          currency,
+          roomSubtotalAmount,
+          earlyCheckInSurchargeAmount,
+          lateCheckOutSurchargeAmount,
+          extraGuestSurchargeAmount,
+          surchargeAmount,
+          subtotalAmount,
+          discountAmount,
+          totalAmount,
+          items,
+          "FLEXIBLE",
+          24,
+          0,
+          0);
+    }
+  }
 
   record CalculatedItemQuote(
       UUID roomTypeId,

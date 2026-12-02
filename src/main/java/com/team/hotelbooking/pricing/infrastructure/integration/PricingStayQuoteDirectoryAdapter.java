@@ -95,7 +95,11 @@ public class PricingStayQuoteDirectoryAdapter implements StayQuoteDirectory {
                         item.nightlyPrices().stream()
                             .map(np -> new NightlyPriceSnapshot(np.stayDate(), np.unitPrice()))
                             .toList()))
-            .toList());
+            .toList(),
+        result.cancellationPolicy(),
+        result.freeCancellationHours(),
+        result.partialRefundHours(),
+        result.partialRefundPercent());
   }
 
   @Override
