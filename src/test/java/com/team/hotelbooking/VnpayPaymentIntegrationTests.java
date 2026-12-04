@@ -277,6 +277,7 @@ class VnpayPaymentIntegrationTests {
     // Then
     verify(mail).send(messages.capture());
     assertThat(messages.getValue().getTo()).containsExactly("vnpay-customer@test.local");
+    assertThat(messages.getValue().getSubject()).contains("Xác nhận đặt phòng và thanh toán");
     assertThat(messages.getValue().getText()).contains("Đã thanh toán: 123456 VND");
     assertThat(queuedEmails(booking)).isEqualTo(1);
 
@@ -286,6 +287,31 @@ class VnpayPaymentIntegrationTests {
     verify(mail, times(2)).send(messages.capture());
     assertThat(messages.getValue().getTo()).containsExactly("guest@test.local");
     assertThat(messages.getValue().getSubject()).contains("Nhắc nhận phòng");
+    assertThat(queuedEmails(booking)).isZero();
+
+    assertThat(payments.receiveIpn(ipn(payment.id(), "00", "00")).code()).isEqualTo("02");
+    notifications.deliverDueEmails();
+    verify(mail, times(2)).send(any(SimpleMailMessage.class));
+    assertThat(queuedEmails(booking)).isZero();
+  }
+
+  @Test
+  @DisplayName("Không gửi xác nhận trễ hoặc nhắc nhận phòng khi đơn đã hủy")
+  void shouldSkipQueuedEmailsWhenBookingWasCancelledBeforeDelivery() throws Exception {
+    // Given
+    UUID booking = booking();
+    var payment = payments.create(CUSTOMER, booking, "127.0.0.1");
+    payments.receiveIpn(ipn(payment.id(), "00", "00"));
+    jdbc.update("UPDATE bookings SET status = 'CANCELLED' WHERE id = ?", booking);
+    makeEmailDue(booking, false);
+    makeEmailDue(booking, true);
+
+    // When
+    notifications.deliverDueEmails();
+    notifications.deliverDueEmails();
+
+    // Then
+    verifyNoInteractions(mail);
     assertThat(queuedEmails(booking)).isZero();
   }
 

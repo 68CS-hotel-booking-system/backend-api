@@ -83,9 +83,10 @@ public final class BookingEmailNotifications {
                        b.expected_check_in_time, b.total_amount, b.currency,
                        CASE WHEN n.is_reminder THEN b.guest_email_snapshot
                             ELSE b.booker_email_snapshot END AS recipient,
-                       b.status = 'CONFIRMED'
-                         AND (b.check_in + b.expected_check_in_time)
-                             AT TIME ZONE 'Asia/Ho_Chi_Minh' > :now AS can_remind
+                       b.status IN ('CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'NO_SHOW')
+                         AND (NOT n.is_reminder OR (b.status = 'CONFIRMED'
+                           AND (b.check_in + b.expected_check_in_time)
+                               AT TIME ZONE 'Asia/Ho_Chi_Minh' > :now)) AS can_send
                 FROM booking_email_notifications n
                 JOIN bookings b ON b.id = n.booking_id
                 WHERE n.due_at <= :now
@@ -98,7 +99,7 @@ public final class BookingEmailNotifications {
                     new Notification(
                         rs.getObject("booking_id", UUID.class),
                         rs.getBoolean("is_reminder"),
-                        rs.getBoolean("can_remind"),
+                        rs.getBoolean("can_send"),
                         rs.getString("recipient"),
                         rs.getString("booking_code"),
                         rs.getObject("check_in", LocalDate.class),
@@ -113,7 +114,7 @@ public final class BookingEmailNotifications {
 
     var notification = next.get();
     try {
-      if (!notification.reminder() || notification.canRemind()) {
+      if (notification.canSend()) {
         send(notification);
       }
     } catch (MailException exception) {
@@ -173,7 +174,7 @@ public final class BookingEmailNotifications {
   private record Notification(
       UUID bookingId,
       boolean reminder,
-      boolean canRemind,
+      boolean canSend,
       String recipient,
       String code,
       LocalDate checkIn,

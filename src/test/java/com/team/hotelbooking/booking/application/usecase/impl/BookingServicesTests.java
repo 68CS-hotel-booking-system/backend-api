@@ -354,6 +354,78 @@ class BookingServicesTests {
   class QueryBookingTests {
 
     @Test
+    @DisplayName("Chặn danh sách và chi tiết khách sạn không thuộc chủ đang đăng nhập")
+    void shouldRejectManagementQueriesForAnotherOwnersHotel() {
+      // Given
+      given(accounts.findById(OWNER_ID))
+          .willReturn(
+              Optional.of(
+                  new AccountSnapshot(
+                      OWNER_ID,
+                      "Chủ khách sạn",
+                      "owner@example.com",
+                      true,
+                      true,
+                      Set.of("HOTEL_OWNER"))));
+      given(hotels.findById(HOTEL_ID))
+          .willReturn(
+              Optional.of(new HotelSnapshot(HOTEL_ID, UUID.randomUUID(), "Khách sạn khác", true)));
+
+      // When
+      BookingException listError =
+          assertThrows(
+              BookingException.class,
+              () ->
+                  listManagementBookingsService.execute(
+                      new ListManagementBookingsQuery(
+                          OWNER_ID, HOTEL_ID, null, new PageQuery(0, 10))));
+      BookingException detailError =
+          assertThrows(
+              BookingException.class,
+              () ->
+                  getManagementBookingDetailService.execute(
+                      new GetManagementBookingDetailQuery(OWNER_ID, HOTEL_ID, UUID.randomUUID())));
+
+      // Then
+      assertEquals(BookingErrorCode.HOTEL_NOT_FOUND, listError.code());
+      assertEquals(BookingErrorCode.HOTEL_NOT_FOUND, detailError.code());
+      org.mockito.Mockito.verifyNoInteractions(bookings);
+    }
+
+    @Test
+    @DisplayName("Truyền đúng bộ lọc trạng thái và phân trang khi quản lý đơn")
+    void shouldFilterManagementBookingsByNormalizedStatusAndPage() {
+      // Given
+      given(accounts.findById(OWNER_ID))
+          .willReturn(
+              Optional.of(
+                  new AccountSnapshot(
+                      OWNER_ID,
+                      "Chủ khách sạn",
+                      "owner@example.com",
+                      true,
+                      true,
+                      Set.of("HOTEL_OWNER"))));
+      given(hotels.findById(HOTEL_ID))
+          .willReturn(Optional.of(new HotelSnapshot(HOTEL_ID, OWNER_ID, "Khách sạn", true)));
+      PageQuery pagination = new PageQuery(2, 5);
+      given(bookings.findByHotelId(HOTEL_ID, Booking.Status.CONFIRMED, pagination))
+          .willReturn(new PageResult<>(List.of(), 2, 5, 10, 2, false, true));
+
+      // When
+      var page =
+          listManagementBookingsService.execute(
+              new ListManagementBookingsQuery(OWNER_ID, HOTEL_ID, " confirmed ", pagination));
+
+      // Then
+      assertEquals(2, page.page());
+      assertEquals(5, page.size());
+      assertEquals(10, page.totalElements());
+      org.mockito.Mockito.verify(bookings)
+          .findByHotelId(HOTEL_ID, Booking.Status.CONFIRMED, pagination);
+    }
+
+    @Test
     @DisplayName("Khách hàng xem được danh sách và chi tiết đơn của chính mình")
     void shouldReturnCustomerBookingsAndDetailWhenOwnedByCustomer() {
       // Given
