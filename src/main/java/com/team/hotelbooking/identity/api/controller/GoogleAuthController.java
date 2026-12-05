@@ -2,6 +2,7 @@ package com.team.hotelbooking.identity.api.controller;
 
 import com.team.hotelbooking.identity.api.AuthCookieManager;
 import com.team.hotelbooking.identity.api.dto.response.LoginResponse;
+import com.team.hotelbooking.identity.api.validation.ValidPhoneNumber;
 import com.team.hotelbooking.identity.application.port.OpaqueTokens;
 import com.team.hotelbooking.identity.application.usecase.impl.GoogleAccountService;
 import com.team.hotelbooking.identity.infrastructure.integration.GoogleIdTokens;
@@ -74,7 +75,8 @@ public class GoogleAuthController {
   public record GoogleChallenge(String clientId, String nonce) {}
 
   public record GoogleSignInRequest(
-      @NotBlank @Size(max = 8192) String credential, @Size(max = 20) String phone) {
+      @NotBlank @Size(max = 8192) String credential,
+      @ValidPhoneNumber @Size(max = 30) String phone) {
 
     @Override
     public String toString() {

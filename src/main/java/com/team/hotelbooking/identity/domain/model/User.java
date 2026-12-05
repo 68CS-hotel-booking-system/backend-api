@@ -2,6 +2,7 @@ package com.team.hotelbooking.identity.domain.model;
 
 import com.team.hotelbooking.identity.domain.exception.IdentityErrorCode;
 import com.team.hotelbooking.identity.domain.exception.IdentityException;
+import com.team.hotelbooking.identity.domain.service.PhoneNumberPolicy;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
@@ -76,26 +77,7 @@ public record User(
   }
 
   public static String normalizePhone(String raw) {
-    if (raw == null) {
-      throw IdentityException.invalid("Số điện thoại không được để trống.");
-    }
-
-    String phone = raw.replaceAll("[\\s().-]", "");
-
-    if (phone.startsWith("00")) {
-      phone = "+" + phone.substring(2);
-    } else if (phone.startsWith("0")) {
-      if (!phone.matches("0[0-9]{9,10}")) {
-        throw IdentityException.invalid("Số điện thoại Việt Nam không hợp lệ.");
-      }
-      phone = "+84" + phone.substring(1);
-    }
-
-    if (!phone.matches("\\+[1-9][0-9]{7,14}")) {
-      throw IdentityException.invalid("Số điện thoại phải có mã quốc gia hợp lệ.");
-    }
-
-    return phone;
+    return PhoneNumberPolicy.normalize(raw);
   }
 
   public User updateProfile(String fullName, String phone, Instant now) {
