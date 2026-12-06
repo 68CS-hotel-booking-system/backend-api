@@ -2,6 +2,7 @@ package com.team.hotelbooking.identity.application.usecase.impl;
 
 import com.team.hotelbooking.identity.domain.model.User;
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 final class IdentityTestFixtures {
@@ -22,7 +23,27 @@ final class IdentityTestFixtures {
   }
 
   static User userWithStatus(User.Status status) {
+    return userWithStatus(activeUser(), status);
+  }
+
+  static User activeUser(UUID id, Set<String> roles) {
     User user = activeUser();
+    return new User(
+        id,
+        user.email(),
+        user.passwordHash(),
+        user.fullName(),
+        user.phone(),
+        user.status(),
+        user.emailVerifiedAt(),
+        roles,
+        user.createdAt(),
+        user.updatedAt(),
+        user.authVersion(),
+        user.version());
+  }
+
+  static User userWithStatus(User user, User.Status status) {
     return new User(
         user.id(),
         user.email(),

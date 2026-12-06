@@ -9,6 +9,7 @@ import com.team.hotelbooking.identity.application.command.ResetPasswordCommand;
 import com.team.hotelbooking.identity.application.port.OpaqueTokens;
 import com.team.hotelbooking.identity.application.port.PasswordHasher;
 import com.team.hotelbooking.identity.application.usecase.LoginUseCase;
+import com.team.hotelbooking.identity.application.usecase.LogoutUseCase;
 import com.team.hotelbooking.identity.application.usecase.RefreshTokenUseCase;
 import com.team.hotelbooking.identity.application.usecase.ResetPasswordUseCase;
 import com.team.hotelbooking.identity.domain.exception.IdentityErrorCode;
@@ -47,6 +48,7 @@ class AuthSessionIntegrationTests {
   private static final String NEW_PASSWORD = "new-password";
   private static final String RESET_TOKEN = "r".repeat(43);
   @Autowired private LoginUseCase login;
+  @Autowired private LogoutUseCase logout;
   @Autowired private RefreshTokenUseCase refresh;
   @Autowired private ResetPasswordUseCase reset;
   @Autowired private PasswordResetTokenRepository resetTokens;
@@ -225,6 +227,37 @@ class AuthSessionIntegrationTests {
             jdbc.queryForList(
                 "SELECT revoked FROM refresh_tokens WHERE user_id = ?", Boolean.class, USER_ID))
         .containsExactly(false);
+  }
+
+  @Test
+  @Tag("UC-006")
+  @DisplayName("Đăng xuất phiên đã xoay chỉ thu hồi family đó, giữ phiên đăng nhập khác")
+  void shouldPreserveOtherSessionsWhenRotatedSessionIsLoggedOut() {
+    // Given
+    var session = login.execute(new LoginCommand(EMAIL, OLD_PASSWORD));
+    refresh.execute(session.refreshToken());
+    var other = login.execute(new LoginCommand(EMAIL, OLD_PASSWORD));
+    UUID family =
+        jdbc.queryForObject(
+            "SELECT family_id FROM refresh_tokens WHERE token_hash = ?",
+            UUID.class,
+            tokens.hash(session.refreshToken()));
+
+    // When
+    logout.execute(session.refreshToken());
+
+    // Then
+    assertThat(
+            jdbc.queryForList(
+                "SELECT revoked FROM refresh_tokens WHERE family_id = ?", Boolean.class, family))
+        .hasSize(2)
+        .containsOnly(true);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT revoked FROM refresh_tokens WHERE token_hash = ?",
+                Boolean.class,
+                tokens.hash(other.refreshToken())))
+        .isFalse();
   }
 
   private void seedResetToken() {
