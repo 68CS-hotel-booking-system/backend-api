@@ -7,9 +7,13 @@ import com.team.hotelbooking.booking.complaint.domain.exception.ComplaintErrorCo
 import com.team.hotelbooking.booking.complaint.domain.exception.ComplaintException;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("Quy tắc tạo khiếu nại (BK-21)")
 class ComplaintTests {
@@ -47,15 +51,17 @@ class ComplaintTests {
       assertThat(complaint.version()).isZero();
     }
 
-    @Test
-    @DisplayName("Từ chối nội dung rỗng, quá 2000 ký tự hoặc thiếu loại")
-    void shouldRejectBlankTooLongOrMissingCategory() {
-      assertThatThrownBy(() -> submit(Complaint.Category.BILLING, "   "))
-          .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(ComplaintErrorCode.VALIDATION_FAILED));
-      assertThatThrownBy(() -> submit(Complaint.Category.BILLING, "a".repeat(2001)))
-          .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(ComplaintErrorCode.VALIDATION_FAILED));
-      assertThatThrownBy(() -> submit(null, "Nội dung"))
-          .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(ComplaintErrorCode.VALIDATION_FAILED));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource(
+        "com.team.hotelbooking.booking.complaint.domain.model.ComplaintTests#invalidComplaints")
+    @DisplayName("Từng trường khiếu nại sai được từ chối độc lập")
+    void shouldRejectComplaintWhenRequiredInputIsInvalid(
+        String scenario, Complaint.Category category, String content) {
+      // When / Then
+      assertThatThrownBy(() -> submit(category, content))
+          .isInstanceOfSatisfying(
+              ComplaintException.class,
+              error -> assertThat(error.code()).isEqualTo(ComplaintErrorCode.VALIDATION_FAILED));
     }
 
     @Test
@@ -65,5 +71,12 @@ class ComplaintTests {
           .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(ComplaintErrorCode.VALIDATION_FAILED));
       assertThat(submit(Complaint.Category.OTHER, "a".repeat(20)).content()).hasSize(20);
     }
+  }
+
+  private static Stream<Arguments> invalidComplaints() {
+    return Stream.of(
+        Arguments.of("Nội dung rỗng", Complaint.Category.BILLING, "   "),
+        Arguments.of("Vượt 2000 ký tự", Complaint.Category.BILLING, "a".repeat(2001)),
+        Arguments.of("Thiếu loại khiếu nại", null, "Nội dung"));
   }
 }

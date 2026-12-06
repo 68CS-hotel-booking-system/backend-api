@@ -293,20 +293,29 @@ class SearchHotelsServiceTests {
     }
 
     @Test
-    @DisplayName("Từ chối quá 30 đêm và ngày nhận phòng trong quá khứ")
-    void shouldRejectWhenStayTooLongOrCheckInInPast() {
+    @DisplayName("Tìm kiếm từ chối kỳ lưu trú trên 30 đêm")
+    void shouldRejectSearchWhenStayExceedsThirtyNights() {
+      // When / Then
       assertThatThrownBy(
               () ->
                   service.execute(
                       query(CHECK_IN, CHECK_IN.plusDays(31), 1, null, null, null, 0, 20)))
+          .isInstanceOf(InventoryException.class)
           .satisfies(
               ex ->
                   assertThat(((InventoryException) ex).code())
                       .isEqualTo(InventoryErrorCode.MAX_STAY_EXCEEDED));
+    }
+
+    @Test
+    @DisplayName("Tìm kiếm từ chối ngày nhận phòng trong quá khứ")
+    void shouldRejectSearchWhenCheckInIsInPast() {
+      // When / Then
       assertThatThrownBy(
               () ->
                   service.execute(
                       query(LocalDate.of(2026, 11, 9), CHECK_OUT, 1, null, null, null, 0, 20)))
+          .isInstanceOf(InventoryException.class)
           .satisfies(
               ex ->
                   assertThat(((InventoryException) ex).code())
@@ -314,29 +323,40 @@ class SearchHotelsServiceTests {
     }
 
     @Test
-    @DisplayName("Từ chối giá tối thiểu lớn hơn giá tối đa và truyền cả cityId lẫn citySlug")
-    void shouldRejectInvalidPriceRangeAndDuplicatedCity() {
+    @DisplayName("Giá tối thiểu lớn hơn giá tối đa không được gửi tới tra cứu khách sạn")
+    void shouldRejectSearchWhenMinimumPriceExceedsMaximum() {
+      // When / Then
       assertThatThrownBy(
               () -> service.execute(query(null, null, 1, 2_000_000L, 1_000_000L, null, 0, 20)))
+          .isInstanceOf(InventoryException.class)
           .satisfies(
               ex ->
                   assertThat(((InventoryException) ex).code())
                       .isEqualTo(InventoryErrorCode.INVALID_SEARCH_CRITERIA));
-      assertThatThrownBy(
-              () ->
-                  service.execute(
-                      new SearchHotelsQuery(
-                          DA_NANG.id(),
-                          "da-nang",
-                          null,
-                          null,
-                          1,
-                          null,
-                          null,
-                          null,
-                          Set.of(),
-                          null,
-                          new PageQuery(0, 20))))
+      then(catalog).should(never()).findSearchableHotels(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Không nhận đồng thời cityId và citySlug")
+    void shouldRejectSearchWhenCityIsSpecifiedTwice() {
+      // Given
+      var request =
+          new SearchHotelsQuery(
+              DA_NANG.id(),
+              "da-nang",
+              null,
+              null,
+              1,
+              null,
+              null,
+              null,
+              Set.of(),
+              null,
+              new PageQuery(0, 20));
+
+      // When / Then
+      assertThatThrownBy(() -> service.execute(request))
+          .isInstanceOf(InventoryException.class)
           .satisfies(
               ex ->
                   assertThat(((InventoryException) ex).code())

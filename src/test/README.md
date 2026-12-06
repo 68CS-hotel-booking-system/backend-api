@@ -101,6 +101,9 @@ Test đồng thời có thể đi qua các nhánh phát hiện xung đột khác
 [Test identity](java/com/team/hotelbooking/identity/README.md) là nhóm đã chuẩn hóa theo các quy ước này,
 gồm phạm vi kiểm chứng, kịch bản, truy vết và các lệnh chạy riêng.
 
+[Rà soát các module còn lại](test-quality-review.md) ghi coverage ban đầu, lý do giữ/xóa/viết lại test
+và những thay đổi về kiểm giá, phân quyền, rollback và xử lý đồng thời.
+
 ## Fixture và launcher dùng chung
 
 - `support/config/TestcontainersConfiguration`: cấu hình PostgreSQL qua `@ServiceConnection`; import tường minh

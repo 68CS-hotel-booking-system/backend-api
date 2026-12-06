@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -161,57 +163,83 @@ class OperationsReportIntegrationTests {
   }
 
   @Test
-  void shouldEnforceScopeDateValidationAndRoleAccess() throws Exception {
-    // Owner A asking for Owner B's hotel -> 404
-    mvc.perform(
+  @DisplayName("Owner không đọc được báo cáo khách sạn của Owner khác")
+  void shouldHideReportWhenHotelBelongsToAnotherOwner() throws Exception {
+    // When
+    var response =
+        mvc.perform(
             get("/api/v1/management/reports/operations")
                 .param("from", "2027-03-01")
                 .param("to", "2027-03-31")
                 .param("hotelId", hotelB.toString())
-                .with(actor(ownerA, "HOTEL_OWNER")))
-        .andExpect(status().isNotFound());
+                .with(actor(ownerA, "HOTEL_OWNER")));
 
-    // Admin can filter by hotelA
-    mvc.perform(
+    // Then
+    response.andExpect(status().isNotFound()).andExpect(jsonPath("$.data").doesNotExist());
+  }
+
+  @Test
+  @DisplayName("Admin lọc đúng khách sạn và nhận số đêm bán của khách sạn đó")
+  void shouldFilterReportWhenAdminSelectsOneHotel() throws Exception {
+    // When
+    var response =
+        mvc.perform(
             get("/api/v1/management/reports/operations")
                 .param("from", "2027-03-01")
                 .param("to", "2027-03-31")
                 .param("hotelId", hotelA.toString())
-                .with(actor(admin, "ADMIN")))
+                .with(actor(admin, "ADMIN")));
+
+    // Then
+    response
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.hotels.length()").value(1))
         .andExpect(jsonPath("$.data.totals.soldRoomNights").value(3));
+  }
 
-    // Invalid date range: from > to -> 400
-    mvc.perform(
+  @ParameterizedTest(name = "Từ {0} đến {1}")
+  @CsvSource({"2027-04-01,2027-03-01", "2026-01-01,2027-03-01"})
+  @DisplayName("Khoảng ngày đảo ngược hoặc quá dài trả HTTP 400")
+  void shouldRejectReportWhenRequestedDateRangeIsInvalid(String from, String to) throws Exception {
+    // When
+    var response =
+        mvc.perform(
             get("/api/v1/management/reports/operations")
-                .param("from", "2027-04-01")
-                .param("to", "2027-03-01")
-                .with(actor(ownerA, "HOTEL_OWNER")))
-        .andExpect(status().isBadRequest());
+                .param("from", from)
+                .param("to", to)
+                .with(actor(ownerA, "HOTEL_OWNER")));
 
-    // Range > 366 days -> 400
-    mvc.perform(
-            get("/api/v1/management/reports/operations")
-                .param("from", "2026-01-01")
-                .param("to", "2027-03-01")
-                .with(actor(ownerA, "HOTEL_OWNER")))
-        .andExpect(status().isBadRequest());
+    // Then
+    response.andExpect(status().isBadRequest());
+  }
 
-    // Missing from -> 400
-    mvc.perform(
+  @Test
+  @DisplayName("Thiếu ngày bắt đầu báo cáo trả HTTP 400")
+  void shouldRejectReportWhenFromDateIsMissing() throws Exception {
+    // When
+    var response =
+        mvc.perform(
             get("/api/v1/management/reports/operations")
                 .param("to", "2027-03-31")
-                .with(actor(ownerA, "HOTEL_OWNER")))
-        .andExpect(status().isBadRequest());
+                .with(actor(ownerA, "HOTEL_OWNER")));
 
-    // Customer -> 403
-    mvc.perform(
+    // Then
+    response.andExpect(status().isBadRequest());
+  }
+
+  @Test
+  @DisplayName("Khách hàng không được đọc báo cáo vận hành qua HTTP")
+  void shouldRejectReportWhenAuthenticatedActorIsCustomer() throws Exception {
+    // When
+    var response =
+        mvc.perform(
             get("/api/v1/management/reports/operations")
                 .param("from", "2027-03-01")
                 .param("to", "2027-03-31")
-                .with(actor(customer, "CUSTOMER")))
-        .andExpect(status().isForbidden());
+                .with(actor(customer, "CUSTOMER")));
+
+    // Then
+    response.andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
   }
 
   private org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
