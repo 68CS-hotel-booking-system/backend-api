@@ -11,6 +11,8 @@ import com.team.hotelbooking.booking.application.command.CreateBookingCommand;
 import com.team.hotelbooking.booking.application.command.CreateBookingCommand.*;
 import com.team.hotelbooking.booking.application.usecase.CreateBookingUseCase;
 import com.team.hotelbooking.booking.domain.exception.*;
+import com.team.hotelbooking.inventory.domain.exception.InventoryErrorCode;
+import com.team.hotelbooking.inventory.domain.exception.InventoryException;
 import com.team.hotelbooking.pricing.voucher.application.command.*;
 import com.team.hotelbooking.pricing.voucher.application.result.VoucherResult;
 import com.team.hotelbooking.pricing.voucher.application.usecase.*;
@@ -18,6 +20,9 @@ import com.team.hotelbooking.support.config.TestcontainersConfiguration;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -135,62 +140,151 @@ class VoucherIntegrationTests {
   }
 
   @Test
-  void duplicateCodesAndFractionalMoneyAreRejected() throws Exception {
+  @DisplayName("Mã voucher trùng sau chuẩn hóa bị từ chối")
+  void shouldRejectVoucherWhenNormalizedCodeAlreadyExists() throws Exception {
+    // Given
     voucher("SAVE10", "PERCENT", 10, null, 0, 10);
-    mvc.perform(
+
+    // When
+    var response =
+        mvc.perform(
             post(path())
                 .with(actor(owner, "HOTEL_OWNER"))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body("save10", "PERCENT", "10", null, 0, 10)))
-        .andExpect(status().isConflict());
-    for (String value : List.of("10.5", "0", "100"))
-      mvc.perform(
-              post(path())
-                  .with(actor(owner, "HOTEL_OWNER"))
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(body("OTHER", "PERCENT", value, null, 0, 10)))
-          .andExpect(status().isBadRequest());
-    mvc.perform(
+                .content(body("save10", "PERCENT", "10", null, 0, 10)));
+
+    // Then
+    response.andExpect(status().isConflict());
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM hotel_vouchers WHERE hotel_id = ?", Long.class, hotel))
+        .isEqualTo(1);
+  }
+
+  @ParameterizedTest(name = "Phần trăm không hợp lệ: {0}")
+  @ValueSource(strings = {"10.5", "0", "100"})
+  @DisplayName("Phần trăm sai kiểu hoặc ngoài khoảng hợp lệ không tạo voucher")
+  void shouldRejectVoucherWhenPercentIsInvalid(String percent) throws Exception {
+    // When
+    var response =
+        mvc.perform(
             post(path())
                 .with(actor(owner, "HOTEL_OWNER"))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body("BAD", "FIXED", "1000", 5000, 0, 10)))
-        .andExpect(status().isBadRequest());
+                .content(body("OTHER", "PERCENT", percent, null, 0, 10)));
+
+    // Then
+    response.andExpect(status().isBadRequest());
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM hotel_vouchers WHERE hotel_id = ?", Long.class, hotel))
+        .isZero();
   }
 
   @Test
-  void publicQuoteUsesRoomPricePercentFloorCapAndMinimum() throws Exception {
-    voucher("SAVE10", "PERCENT", 10, 100000L, 0, 10);
-    quote("save10")
+  @DisplayName("Voucher số tiền cố định không nhận giới hạn dành cho voucher phần trăm")
+  void shouldRejectVoucherWhenFixedDiscountHasPercentOnlyCap() throws Exception {
+    // When
+    var response =
+        mvc.perform(
+            post(path())
+                .with(actor(owner, "HOTEL_OWNER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body("BAD", "FIXED", "1000", 5000, 0, 10)));
+
+    // Then
+    response.andExpect(status().isBadRequest());
+  }
+
+  @ParameterizedTest(name = "{0}: giảm {4}, trả {5}")
+  @CsvSource(
+      value = {
+        "SAVE10,PERCENT,10,100000,100000,1900005",
+        "FLOOR,PERCENT,10,NULL,200000,1800005",
+        "FIXED,FIXED,3000000,NULL,2000004,1"
+      },
+      nullValues = "NULL")
+  @DisplayName("Báo giá khớp số tiền cố định cho cap, làm tròn phần trăm và sàn một đồng")
+  void shouldApplyKnownDiscountWhenVoucherRuleMatches(
+      String code, String type, long value, Long cap, long discount, long total) throws Exception {
+    // Given
+    voucher(code, type, value, cap, 0, 10);
+
+    // When
+    var response = quote(code.toLowerCase(Locale.ROOT));
+
+    // Then
+    response
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.discountAmount").value(100000))
-        .andExpect(jsonPath("$.data.totalAmount").value(1900005));
-    voucher("FLOOR", "PERCENT", 10, null, 0, 10);
-    quote("FLOOR").andExpect(jsonPath("$.data.discountAmount").value(200000));
-    voucher("MINIMUM", "FIXED", 100000, null, 3000000, 10);
-    quote("MINIMUM").andExpect(status().isBadRequest());
-    quote("UNKNOWN").andExpect(status().isBadRequest());
-    voucher("FIXED", "FIXED", 3000000, null, 0, 10);
-    quote("FIXED")
-        .andExpect(jsonPath("$.data.discountAmount").value(2000004))
-        .andExpect(jsonPath("$.data.totalAmount").value(1));
+        .andExpect(jsonPath("$.data.discountAmount").value(discount))
+        .andExpect(jsonPath("$.data.totalAmount").value(total));
   }
 
   @Test
-  void wrongHotelFutureExpiredPausedAndEmptyCodesBehaveCorrectly() throws Exception {
+  @DisplayName("Chưa đạt giá trị đơn tối thiểu bị từ chối áp dụng voucher")
+  void shouldRejectQuoteWhenOrderDoesNotMeetVoucherMinimum() throws Exception {
+    // Given
+    voucher("MINIMUM", "FIXED", 100000, null, 3000000, 10);
+
+    // When
+    var response = quote("MINIMUM");
+
+    // Then
+    response.andExpect(status().isBadRequest());
+  }
+
+  @Test
+  @DisplayName("Mã voucher không tồn tại không được âm thầm áp dụng như không có mã")
+  void shouldRejectQuoteWhenVoucherCodeDoesNotExist() throws Exception {
+    // When
+    var response = quote("UNKNOWN");
+
+    // Then
+    response.andExpect(status().isBadRequest());
+  }
+
+  @Test
+  @DisplayName("Voucher tạm dừng không được áp dụng vào báo giá")
+  void shouldRejectQuoteWhenVoucherIsPaused() throws Exception {
+    // Given
     var v = voucher("SAVE10", "PERCENT", 10, null, 0, 10);
     toggle.execute(new SetVoucherEnabledCommand(owner, hotel, v.id(), false, 0));
-    quote("SAVE10").andExpect(status().isConflict());
-    toggle.execute(new SetVoucherEnabledCommand(owner, hotel, v.id(), true, 1));
+
+    // When
+    var response = quote("SAVE10");
+
+    // Then
+    response.andExpect(status().isConflict());
+  }
+
+  @ParameterizedTest(name = "Hiện tại cách đầu kỳ {0} giây")
+  @ValueSource(longs = {-10, 10})
+  @DisplayName("Voucher chưa tới kỳ hoặc vừa hết hạn bị từ chối")
+  void shouldRejectQuoteWhenVoucherIsOutsideItsValidityPeriod(long offset) throws Exception {
+    // Given
+    var v = voucher("SAVE10", "PERCENT", 10, null, 0, 10);
     jdbc.update(
         "UPDATE hotel_vouchers SET starts_at=?,ends_at=? WHERE id=?",
+        java.sql.Timestamp.from(NOW),
         java.sql.Timestamp.from(NOW.plusSeconds(10)),
-        java.sql.Timestamp.from(NOW.plusSeconds(20)),
         v.id());
-    quote("SAVE10").andExpect(status().isConflict());
-    given(clock.instant()).willReturn(NOW.plusSeconds(20));
-    quote("SAVE10").andExpect(status().isConflict());
-    quote(null).andExpect(status().isOk()).andExpect(jsonPath("$.data.discountAmount").value(0));
+    given(clock.instant()).willReturn(NOW.plusSeconds(offset));
+
+    // When
+    var response = quote("SAVE10");
+
+    // Then
+    response.andExpect(status().isConflict());
+  }
+
+  @Test
+  @DisplayName("Báo giá không gửi voucher vẫn hợp lệ với giảm giá bằng 0")
+  void shouldReturnUndiscountedQuoteWhenVoucherIsOmitted() throws Exception {
+    // When
+    var response = quote(null);
+
+    // Then
+    response.andExpect(status().isOk()).andExpect(jsonPath("$.data.discountAmount").value(0));
   }
 
   @Test
@@ -343,10 +437,16 @@ class VoucherIntegrationTests {
   }
 
   @Test
-  void inventoryFailureRollsBackReservationAndPriceChangeRejectsTamperedTotal() {
+  @DisplayName("Giữ bốn phòng khi chỉ có ba làm rollback booking và lượt voucher")
+  void shouldRollBackVoucherAndBookingWhenInventoryIsInsufficient() {
+    // Given
     var v = voucher("SAVE10", "PERCENT", 10, null, 0, 5);
+
+    // When / Then
     assertThatThrownBy(() -> create.execute(command("SAVE10", null, 4)))
-        .isInstanceOf(RuntimeException.class);
+        .isInstanceOfSatisfying(
+            InventoryException.class,
+            error -> assertThat(error.code()).isEqualTo(InventoryErrorCode.INSUFFICIENT_INVENTORY));
     assertThat(
             jdbc.queryForObject(
                 "SELECT count(*) FROM voucher_redemptions WHERE voucher_id=?", Long.class, v.id()))
@@ -355,25 +455,38 @@ class VoucherIntegrationTests {
             jdbc.queryForObject(
                 "SELECT count(*) FROM bookings WHERE hotel_id=?", Long.class, hotel))
         .isZero();
-    var c = command("SAVE10", null, 1);
+  }
+
+  @Test
+  @DisplayName("Tổng tiền client bị sửa trả PRICE_CHANGED, không tạo booking")
+  void shouldRejectBookingWhenClientChangesExpectedTotal() {
+    // Given
+    voucher("SAVE10", "PERCENT", 10, null, 0, 5);
+    var original = command("SAVE10", null, 1);
     var tampered =
         new CreateBookingCommand(
-            c.customerId(),
-            c.hotelId(),
-            c.checkIn(),
-            c.checkOut(),
-            c.expectedCheckInTime(),
-            c.expectedCheckOutTime(),
-            c.booker(),
-            c.guest(),
-            c.items(),
+            original.customerId(),
+            original.hotelId(),
+            original.checkIn(),
+            original.checkOut(),
+            original.expectedCheckInTime(),
+            original.expectedCheckOutTime(),
+            original.booker(),
+            original.guest(),
+            original.items(),
             1L,
             null,
             "SAVE10");
+
+    // When / Then
     assertThatThrownBy(() -> create.execute(tampered))
         .isInstanceOfSatisfying(
             BookingException.class,
-            e -> assertThat(e.code()).isEqualTo(BookingErrorCode.PRICE_CHANGED));
+            error -> assertThat(error.code()).isEqualTo(BookingErrorCode.PRICE_CHANGED));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM bookings WHERE hotel_id=?", Long.class, hotel))
+        .isZero();
   }
 
   @Test

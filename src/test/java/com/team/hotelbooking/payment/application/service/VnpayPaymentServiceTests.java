@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -116,13 +117,24 @@ class VnpayPaymentServiceTests {
   }
 
   @Test
-  void rejectsDisabledAndAnotherCustomersBooking() {
+  @DisplayName("Cổng thanh toán tắt không được tạo giao dịch")
+  void shouldRejectPaymentWhenGatewayIsDisabled() {
+    // When / Then
     assertThatThrownBy(() -> service.create(customerId, bookingId, "127.0.0.1"))
         .isInstanceOfSatisfying(
             FinanceException.class,
             ex -> assertThat(ex.code()).isEqualTo(FinanceErrorCode.PAYMENT_UNAVAILABLE));
+    verifyNoInteractions(payments, bookings);
+  }
+
+  @Test
+  @DisplayName("Không tiết lộ đơn đặt phòng thuộc khách hàng khác khi tạo thanh toán")
+  void shouldHidePaymentWhenBookingBelongsToAnotherCustomer() {
+    // Given
     when(gateway.enabled()).thenReturn(true);
     doReturn(Optional.of(booking())).when(bookings).lockBookingForPayment(bookingId);
+
+    // When / Then
     assertThatThrownBy(() -> service.create(UUID.randomUUID(), bookingId, "127.0.0.1"))
         .isInstanceOfSatisfying(
             FinanceException.class,
@@ -182,13 +194,40 @@ class VnpayPaymentServiceTests {
   }
 
   @Test
-  void onlyReadsOwnedPaymentAndHidesExpiredUrl() {
+  @DisplayName("Chủ giao dịch xem được URL thanh toán còn hạn")
+  void shouldExposePaymentUrlWhenOwnedPaymentHasNotExpired() {
+    // Given
     when(payments.findByIdAndCustomerId(paymentId, customerId)).thenReturn(Optional.of(payment));
-    assertThat(service.get(customerId, paymentId).paymentUrl()).isNotNull();
+
+    // When
+    var result = service.get(customerId, paymentId);
+
+    // Then
+    assertThat(result.paymentUrl()).isEqualTo("https://sandbox.vnpayment.vn/test");
+  }
+
+  @Test
+  @DisplayName("Giao dịch vừa hết hạn không trả URL thanh toán")
+  void shouldHidePaymentUrlWhenExpiryIsReached() {
+    // Given
     payment.setExpiresAt(now);
-    assertThat(service.get(customerId, paymentId).paymentUrl()).isNull();
+    when(payments.findByIdAndCustomerId(paymentId, customerId)).thenReturn(Optional.of(payment));
+
+    // When
+    var result = service.get(customerId, paymentId);
+
+    // Then
+    assertThat(result.paymentUrl()).isNull();
+  }
+
+  @Test
+  @DisplayName("Khách khác không đọc được giao dịch thanh toán")
+  void shouldHidePaymentWhenRequestedByAnotherCustomer() {
+    // When / Then
     assertThatThrownBy(() -> service.get(UUID.randomUUID(), paymentId))
-        .isInstanceOf(FinanceException.class);
+        .isInstanceOfSatisfying(
+            FinanceException.class,
+            ex -> assertThat(ex.code()).isEqualTo(FinanceErrorCode.PAYMENT_NOT_FOUND));
   }
 
   @Test

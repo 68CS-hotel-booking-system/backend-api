@@ -113,12 +113,23 @@ class HotelSalesLifecycleTests {
     }
 
     @Test
-    @DisplayName("suspend/resume khách sạn LOCKED trả HOTEL_LOCKED")
-    void shouldRejectManagerTransitionsWhenHotelIsLocked() {
+    @DisplayName("Khách sạn bị khóa không được tự tạm ngừng bán")
+    void shouldRejectSuspensionWhenHotelIsLocked() {
+      // Given
       Hotel locked = hotel(Hotel.Status.LOCKED);
 
+      // When / Then
       assertThatThrownBy(() -> locked.suspend(NOW))
           .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(HotelErrorCode.HOTEL_LOCKED));
+    }
+
+    @Test
+    @DisplayName("Khách sạn bị khóa không được tự mở bán trở lại")
+    void shouldRejectResumptionWhenHotelIsLocked() {
+      // Given
+      Hotel locked = hotel(Hotel.Status.LOCKED);
+
+      // When / Then
       assertThatThrownBy(() -> locked.resume(NOW))
           .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(HotelErrorCode.HOTEL_LOCKED));
     }
@@ -314,18 +325,29 @@ class HotelSalesLifecycleTests {
     }
 
     @Test
-    @DisplayName("Từ chối số điện thoại sai định dạng và email không hợp lệ")
-    void shouldRejectMalformedContact() {
-      Hotel hotel = hotel(Hotel.Status.DRAFT);
+    @DisplayName("Điện thoại liên hệ khách sạn sai định dạng bị từ chối")
+    void shouldRejectContactWhenPhoneIsMalformed() {
+      // Given
+      Hotel draft = hotel(Hotel.Status.DRAFT);
 
+      // When / Then
       assertThatThrownBy(
               () ->
-                  hotel.updateDetails(
+                  draft.updateDetails(
                       null, null, null, "0905-123", null, null, null, null, null, null, NOW))
           .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(HotelErrorCode.VALIDATION_FAILED));
+    }
+
+    @Test
+    @DisplayName("Email liên hệ khách sạn sai định dạng bị từ chối")
+    void shouldRejectContactWhenEmailIsMalformed() {
+      // Given
+      Hotel draft = hotel(Hotel.Status.DRAFT);
+
+      // When / Then
       assertThatThrownBy(
               () ->
-                  hotel.updateDetails(
+                  draft.updateDetails(
                       null,
                       null,
                       null,

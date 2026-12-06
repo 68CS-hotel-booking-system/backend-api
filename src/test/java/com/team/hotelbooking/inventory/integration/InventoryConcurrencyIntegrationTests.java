@@ -20,6 +20,7 @@ import com.team.hotelbooking.inventory.application.command.CheckOutBookingComman
 import com.team.hotelbooking.inventory.application.command.CreateRoomBlockCommand;
 import com.team.hotelbooking.inventory.application.command.MarkNoShowCommand;
 import com.team.hotelbooking.inventory.application.command.UpdateRoomReadinessCommand;
+import com.team.hotelbooking.inventory.application.port.InventoryQueryPort;
 import com.team.hotelbooking.inventory.application.result.BookingStayOperationResult;
 import com.team.hotelbooking.inventory.application.result.RoomReadinessResult;
 import com.team.hotelbooking.inventory.application.usecase.AssignRoomsUseCase;
@@ -106,6 +107,7 @@ class InventoryConcurrencyIntegrationTests {
   @Autowired private UpdateRoomReadinessUseCase updateRoomReadinessUseCase;
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private InventoryQueryPort inventoryQueries;
   @Autowired private CreateBookingUseCase createBookingUseCase;
 
   @BeforeEach
@@ -224,61 +226,90 @@ class InventoryConcurrencyIntegrationTests {
 
   @Test
   @DisplayName(
-      "20 luồng đồng thời tranh giữ 1 phòng vật lý cuối cùng: đúng 1 luồng thành công (IV-08)")
-  void shouldAllowExactlyOneWinnerWhenTwentyThreadsRaceForLastRoom() throws Exception {
-    int threadCount = 20;
+      "20 luồng giữ một phòng cuối qua Directory: một thắng, DB đủ hai đêm và khả dụng bằng 0")
+  void shouldPersistOnlyOneHoldWhenTwentyThreadsRaceForLastRoom() throws Exception {
+    // Given
+    int roomCount = 1;
+    int contenders = 20;
     LocalDate checkIn = LocalDate.now().plusDays(10);
     LocalDate checkOut = checkIn.plusDays(2);
     Instant expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM rooms WHERE room_type_id = ?",
+                Integer.class,
+                SINGLE_ROOM_TYPE_ID))
+        .as("Fixture số phòng vật lý")
+        .isEqualTo(roomCount);
+    CountDownLatch ready = new CountDownLatch(contenders);
+    CountDownLatch start = new CountDownLatch(1);
+    AtomicInteger successes = new AtomicInteger();
+    AtomicInteger rejected = new AtomicInteger();
+    ExecutorService pool = Executors.newFixedThreadPool(contenders);
 
-    ExecutorService pool = Executors.newFixedThreadPool(threadCount);
-    CountDownLatch readyLatch = new CountDownLatch(threadCount);
-    CountDownLatch startLatch = new CountDownLatch(1);
-    AtomicInteger successCount = new AtomicInteger(0);
-    AtomicInteger insufficientCount = new AtomicInteger(0);
-
-    List<Callable<Void>> tasks = new ArrayList<>(threadCount);
-    for (int i = 0; i < threadCount; i++) {
-      tasks.add(
-          () -> {
-            readyLatch.countDown();
-            startLatch.await(10, TimeUnit.SECONDS);
-            HoldRequest request =
-                new HoldRequest(
-                    UUID.randomUUID(),
-                    HOTEL_ID,
-                    checkIn,
-                    checkOut,
-                    expiresAt,
-                    List.of(new HoldItemRequest(UUID.randomUUID(), SINGLE_ROOM_TYPE_ID, 1)));
-            try {
-              inventoryReservationDirectory.hold(request);
-              successCount.incrementAndGet();
-            } catch (InventoryException ex) {
-              if (ex.code() == InventoryErrorCode.INSUFFICIENT_INVENTORY) {
-                insufficientCount.incrementAndGet();
-              } else {
-                throw ex;
-              }
-            }
-            return null;
-          });
+    // When
+    try {
+      List<Future<Void>> futures = new ArrayList<>();
+      for (int i = 0; i < contenders; i++) {
+        futures.add(
+            pool.submit(
+                () -> {
+                  ready.countDown();
+                  assertThat(start.await(10, TimeUnit.SECONDS)).as("Đợi tín hiệu bắt đầu").isTrue();
+                  var request =
+                      new HoldRequest(
+                          UUID.randomUUID(),
+                          HOTEL_ID,
+                          checkIn,
+                          checkOut,
+                          expiresAt,
+                          List.of(new HoldItemRequest(UUID.randomUUID(), SINGLE_ROOM_TYPE_ID, 1)));
+                  try {
+                    inventoryReservationDirectory.hold(request);
+                    successes.incrementAndGet();
+                  } catch (InventoryException error) {
+                    if (error.code() != InventoryErrorCode.INSUFFICIENT_INVENTORY) throw error;
+                    rejected.incrementAndGet();
+                  }
+                  return (Void) null;
+                }));
+      }
+      assertThat(ready.await(10, TimeUnit.SECONDS)).as("Đủ 20 worker trước khi mở cổng").isTrue();
+      start.countDown();
+      for (Future<Void> future : futures) future.get(20, TimeUnit.SECONDS);
+    } finally {
+      start.countDown();
+      pool.shutdownNow();
     }
 
-    List<Future<Void>> futures = new ArrayList<>(threadCount);
-    for (Callable<Void> task : tasks) {
-      futures.add(pool.submit(task));
-    }
-    assertThat(readyLatch.await(10, TimeUnit.SECONDS)).isTrue();
-    startLatch.countDown();
-
-    for (Future<Void> future : futures) {
-      future.get(20, TimeUnit.SECONDS);
-    }
-    pool.shutdownNow();
-
-    assertThat(successCount.get()).isEqualTo(1);
-    assertThat(insufficientCount.get()).isEqualTo(threadCount - 1);
+    // Then
+    assertThat(successes.get()).isEqualTo(1);
+    assertThat(rejected.get()).isEqualTo(contenders - 1);
+    assertThat(
+            jdbc.queryForList(
+                """
+       SELECT sum(quantity) FROM inventory_reservations
+       WHERE room_type_id = ? AND stay_date >= ? AND stay_date < ? AND status = 'HELD'
+       GROUP BY stay_date ORDER BY stay_date
+       """,
+                Long.class,
+                SINGLE_ROOM_TYPE_ID,
+                checkIn,
+                checkOut))
+        .containsExactly(1L, 1L);
+    assertThat(
+            jdbc.queryForObject(
+                """
+       SELECT count(DISTINCT booking_id) FROM inventory_reservations
+       WHERE room_type_id = ? AND stay_date >= ? AND stay_date < ? AND status = 'HELD'
+       """,
+                Integer.class,
+                SINGLE_ROOM_TYPE_ID,
+                checkIn,
+                checkOut))
+        .isEqualTo(1);
+    assertThat(inventoryQueries.calculateAvailableQuantity(SINGLE_ROOM_TYPE_ID, checkIn, checkOut))
+        .isZero();
   }
 
   @Test

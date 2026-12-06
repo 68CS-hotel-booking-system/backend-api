@@ -25,6 +25,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -50,32 +53,21 @@ class CheckAvailabilityServiceTests {
   @DisplayName("CheckAvailabilityUseCase.execute")
   class ExecuteTests {
 
-    @Test
-    @DisplayName("Ném lỗi khi ngày nhận phòng ở quá khứ hoặc ngày trả phòng trước ngày nhận")
-    void shouldThrowWhenDatesInvalid() {
+    @ParameterizedTest(name = "Nhận phòng hôm nay + {0}, trả phòng hôm nay + {1}")
+    @CsvSource({"-1,1", "5,4"})
+    @DisplayName("Ngày nhận trong quá khứ hoặc ngày trả trước ngày nhận đều bị từ chối")
+    void shouldRejectAvailabilityWhenDateOrderIsInvalid(int checkInOffset, int checkOutOffset) {
       // Given
       UUID hotelId = UUID.randomUUID();
       LocalDate today = LocalDate.now(clock);
+      var query =
+          new CheckAvailabilityQuery(
+              hotelId, today.plusDays(checkInOffset), today.plusDays(checkOutOffset), 2, 0, 1);
 
-      // When & Then - Check-in quá khứ
-      InventoryException pastError =
-          assertThrows(
-              InventoryException.class,
-              () ->
-                  service.execute(
-                      new CheckAvailabilityQuery(
-                          hotelId, today.minusDays(1), today.plusDays(1), 2, 0, 1)));
-      assertEquals(InventoryErrorCode.INVALID_DATE_RANGE, pastError.code());
-
-      // When & Then - Check-out trước check-in
-      InventoryException checkoutError =
-          assertThrows(
-              InventoryException.class,
-              () ->
-                  service.execute(
-                      new CheckAvailabilityQuery(
-                          hotelId, today.plusDays(5), today.plusDays(4), 2, 0, 1)));
-      assertEquals(InventoryErrorCode.INVALID_DATE_RANGE, checkoutError.code());
+      // When / Then
+      InventoryException error =
+          assertThrows(InventoryException.class, () -> service.execute(query));
+      assertEquals(InventoryErrorCode.INVALID_DATE_RANGE, error.code());
     }
 
     @Test
@@ -96,37 +88,28 @@ class CheckAvailabilityServiceTests {
       assertEquals(InventoryErrorCode.MAX_STAY_EXCEEDED, error.code());
     }
 
-    @Test
-    @DisplayName("Ném lỗi khi khách sạn không tồn tại hoặc tạm ngừng kinh doanh")
-    void shouldThrowWhenHotelNotFoundOrSuspended() {
+    @ParameterizedTest(name = "Khách sạn có tồn tại nhưng bị tạm ngừng = {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("Không công khai tồn phòng của khách sạn thiếu hoặc tạm ngừng")
+    void shouldHideAvailabilityWhenHotelIsMissingOrSuspended(boolean suspended) {
       // Given
       UUID hotelId = UUID.randomUUID();
       LocalDate today = LocalDate.now(clock);
-      given(hotelCatalogPort.findHotelSummary(hotelId)).willReturn(Optional.empty());
-
-      // When & Then
-      InventoryException notFoundError =
-          assertThrows(
-              InventoryException.class,
-              () ->
-                  service.execute(
-                      new CheckAvailabilityQuery(
-                          hotelId, today.plusDays(1), today.plusDays(3), 2, 0, 1)));
-      assertEquals(InventoryErrorCode.HOTEL_NOT_FOUND, notFoundError.code());
-
-      // Given - Khách sạn bị tạm ngừng kinh doanh
       given(hotelCatalogPort.findHotelSummary(hotelId))
-          .willReturn(Optional.of(new HotelCatalogPort.HotelSummary(hotelId, true, true)));
+          .willReturn(
+              suspended
+                  ? Optional.of(new HotelCatalogPort.HotelSummary(hotelId, true, true))
+                  : Optional.empty());
 
-      // When & Then
-      InventoryException suspendedError =
+      // When / Then
+      InventoryException error =
           assertThrows(
               InventoryException.class,
               () ->
                   service.execute(
                       new CheckAvailabilityQuery(
                           hotelId, today.plusDays(1), today.plusDays(3), 2, 0, 1)));
-      assertEquals(InventoryErrorCode.HOTEL_NOT_FOUND, suspendedError.code());
+      assertEquals(InventoryErrorCode.HOTEL_NOT_FOUND, error.code());
     }
 
     @Test

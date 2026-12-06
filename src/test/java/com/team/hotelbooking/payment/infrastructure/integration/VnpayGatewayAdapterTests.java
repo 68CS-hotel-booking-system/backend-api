@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -157,12 +158,28 @@ class VnpayGatewayAdapterTests {
   }
 
   @Test
-  void disabledGatewayRejectsCallbacksAndInvalidEnabledConfigFailsEarly() {
+  @DisplayName("Adapter bị tắt không chấp nhận callback hoặc merchant")
+  void shouldRejectCallbacksWhenGatewayIsDisabled() {
+    // Given
     var disabled = new VnpayGatewayAdapter(new VnpayProperties(false, "", "", "", ""));
+
+    // When / Then
     assertThat(disabled.verify(Map.of())).isFalse();
     assertThat(disabled.matchesMerchant("TESTCODE")).isFalse();
+  }
+
+  @Test
+  @DisplayName("Bật VNPay nhưng thiếu cấu hình phải báo lỗi ngay lúc tạo cấu hình")
+  void shouldRejectConfigurationWhenEnabledGatewayHasMissingSettings() {
+    // When / Then
     assertThatThrownBy(() -> new VnpayProperties(true, "", "", "", ""))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @DisplayName("URL cổng thanh toán ngoài nhà cung cấp được phép bị từ chối")
+  void shouldRejectConfigurationWhenPaymentUrlUsesUntrustedHost() {
+    // When / Then
     assertThatThrownBy(
             () ->
                 new VnpayProperties(
@@ -172,6 +189,12 @@ class VnpayGatewayAdapterTests {
                     "https://evil.example/",
                     "http://localhost:5173/payment/return"))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @DisplayName("Merchant khác mã cấu hình không được chấp nhận")
+  void shouldRejectMerchantWhenCodeDoesNotMatchConfiguredMerchant() {
+    // When / Then
     assertThat(gateway.matchesMerchant("OTHER")).isFalse();
   }
 }

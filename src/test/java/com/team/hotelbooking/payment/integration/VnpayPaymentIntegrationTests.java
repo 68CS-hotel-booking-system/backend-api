@@ -27,10 +27,12 @@ import java.util.stream.Collectors;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -381,7 +383,7 @@ class VnpayPaymentIntegrationTests {
   }
 
   @Test
-  void lateReceiptMustRollbackIfRefundCannotBePersistedAndRetrySafely() throws Exception {
+  void shouldRollBackLateReceiptWhenRefundWriteFailsAndAllowRetryAfterRecovery() throws Exception {
     UUID booking = booking();
     var payment = payments.create(CUSTOMER, booking, "127.0.0.1");
     jdbc.update("UPDATE bookings SET expires_at=now()-interval '1 minute' WHERE id=?", booking);
@@ -391,7 +393,8 @@ class VnpayPaymentIntegrationTests {
         "CREATE TRIGGER refund_fail BEFORE INSERT ON payment_refunds FOR EACH ROW EXECUTE FUNCTION reject_test_refund()");
     try {
       assertThatThrownBy(() -> payments.receiveIpn(ipn(payment.id(), "00", "00")))
-          .isInstanceOf(RuntimeException.class);
+          .isInstanceOf(DataAccessException.class)
+          .hasStackTraceContaining("refund failure");
       assertThat(payments.get(CUSTOMER, payment.id()).status()).isEqualTo("PENDING");
       assertThat(
               jdbc.queryForObject(
@@ -411,25 +414,43 @@ class VnpayPaymentIntegrationTests {
   }
 
   @Test
-  void concurrentCreatesReuseOnePaymentAndConcurrentIpnsConfirmOnce() throws Exception {
-    UUID booking = booking();
-    try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
-      List<Callable<UUID>> createCalls = new ArrayList<>();
-      for (int i = 0; i < 8; i++)
-        createCalls.add(() -> payments.create(CUSTOMER, booking, "127.0.0.1").id());
-      Set<UUID> ids = new HashSet<>();
-      for (var future : pool.invokeAll(createCalls)) ids.add(future.get(20, TimeUnit.SECONDS));
-      assertThat(ids).hasSize(1);
-      var parameters = ipn(ids.iterator().next(), "00", "00");
-      List<Callable<String>> ipnCalls = new ArrayList<>();
-      for (int i = 0; i < 8; i++) ipnCalls.add(() -> payments.receiveIpn(parameters).code());
-      List<String> results = new ArrayList<>();
-      for (var future : pool.invokeAll(ipnCalls)) results.add(future.get(20, TimeUnit.SECONDS));
-      assertThat(Collections.frequency(results, "00")).isEqualTo(1);
-      assertThat(Collections.frequency(results, "02")).isEqualTo(7);
-    }
-    assertThat(confirmations(booking)).isEqualTo(1);
-    assertThat(confirmedReservations(booking)).isEqualTo(1);
+  @DisplayName("Tám luồng tạo thanh toán cùng booking dùng chung một giao dịch")
+  void shouldPersistOnePaymentWhenEightRequestsCreateConcurrently() throws Exception {
+    // Given
+    UUID bookingId = booking();
+    int contenders = 8;
+
+    // When
+    List<UUID> ids = race(contenders, () -> payments.create(CUSTOMER, bookingId, "127.0.0.1").id());
+
+    // Then
+    assertThat(new HashSet<>(ids)).hasSize(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM payment_transactions WHERE booking_id = ?",
+                Integer.class,
+                bookingId))
+        .isEqualTo(1);
+    assertThat(confirmations(bookingId)).isZero();
+  }
+
+  @Test
+  @DisplayName("Tám IPN đồng thời chỉ xác nhận booking và giữ phòng một lần")
+  void shouldConfirmOnlyOnceWhenEightIpnsArriveConcurrently() throws Exception {
+    // Given
+    UUID bookingId = booking();
+    var payment = payments.create(CUSTOMER, bookingId, "127.0.0.1");
+    var parameters = ipn(payment.id(), "00", "00");
+    int contenders = 8;
+
+    // When
+    List<String> codes = race(contenders, () -> payments.receiveIpn(parameters).code());
+
+    // Then
+    assertThat(Collections.frequency(codes, "00")).isEqualTo(1);
+    assertThat(Collections.frequency(codes, "02")).isEqualTo(contenders - 1);
+    assertThat(confirmations(bookingId)).isEqualTo(1);
+    assertThat(confirmedReservations(bookingId)).isEqualTo(1);
   }
 
   @Test
@@ -460,5 +481,28 @@ class VnpayPaymentIntegrationTests {
     }
     assertThat(payments.receiveIpn(parameters).code()).isEqualTo("00");
     assertThat(bookingStatus(booking)).isEqualTo("CONFIRMED");
+  }
+
+  private static <T> List<T> race(int workers, Callable<T> operation) throws Exception {
+    var start = new CyclicBarrier(workers);
+    try (ExecutorService executor = Executors.newFixedThreadPool(workers)) {
+      try {
+        List<Callable<T>> calls = new ArrayList<>();
+        for (int i = 0; i < workers; i++) {
+          calls.add(
+              () -> {
+                start.await(10, TimeUnit.SECONDS);
+                return operation.call();
+              });
+        }
+        List<T> results = new ArrayList<>();
+        for (Future<T> future : executor.invokeAll(calls, 25, TimeUnit.SECONDS)) {
+          results.add(future.get(1, TimeUnit.SECONDS));
+        }
+        return results;
+      } finally {
+        executor.shutdownNow();
+      }
+    }
   }
 }

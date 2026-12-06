@@ -123,23 +123,28 @@ class ContractStatusServiceTests {
     }
 
     @Test
-    @DisplayName("Trả 409 khi hợp đồng không ở DRAFT, 400 khi đã hết hiệu lực")
-    void shouldRejectWhenNotDraftOrAlreadyEnded() {
+    @DisplayName("Chỉ hợp đồng DRAFT được kích hoạt")
+    void shouldRejectActivationWhenContractIsAlreadyActive() {
       // Given
       givenLocked(
           contract(HotelContract.ContractStatus.ACTIVE, Instant.parse("2027-12-01T00:00:00Z")));
 
-      // When & Then
+      // When / Then
       assertThatThrownBy(() -> activateService.execute(COMMAND))
           .satisfies(
               ex ->
                   assertThat(codeOf(ex))
                       .isEqualTo(FinanceErrorCode.INVALID_CONTRACT_STATUS_TRANSITION));
+      then(contracts).should(never()).updateStatus(any());
+    }
 
+    @Test
+    @DisplayName("Hợp đồng đúng thời điểm hết hiệu lực không được kích hoạt")
+    void shouldRejectActivationWhenContractHasReachedEndTime() {
       // Given
       givenLocked(contract(HotelContract.ContractStatus.DRAFT, NOW));
 
-      // When & Then
+      // When / Then
       assertThatThrownBy(() -> activateService.execute(COMMAND))
           .satisfies(
               ex -> assertThat(codeOf(ex)).isEqualTo(FinanceErrorCode.INVALID_CONTRACT_PERIOD));

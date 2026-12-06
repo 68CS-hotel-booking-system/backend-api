@@ -27,7 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-@DisplayName("HotelStaffService unit tests")
+@DisplayName("Quản lý thành viên khách sạn theo vai trò và phiên bản")
 class HotelStaffServiceTests {
 
   private static final Instant NOW = Instant.parse("2027-02-01T08:00:00Z");
@@ -128,10 +128,13 @@ class HotelStaffServiceTests {
   }
 
   @Test
-  void managerCannotAssignAnotherManagerAndAdminIsForbidden() {
+  @DisplayName("Quản lý khách sạn không được cấp thêm quyền quản lý")
+  void shouldDenyMemberCreationWhenManagerAssignsAnotherManager() {
+    // Given
     when(hotels.findActiveMemberRoles(hotelId, managerId))
         .thenReturn(Set.of(HotelMemberRole.HOTEL_MANAGER));
 
+    // When / Then
     assertThatThrownBy(
             () ->
                 service.addMember(
@@ -139,7 +142,12 @@ class HotelStaffServiceTests {
         .isInstanceOf(HotelException.class)
         .extracting("code")
         .isEqualTo(HotelErrorCode.ACCESS_DENIED);
+  }
 
+  @Test
+  @DisplayName("Admin không được quản lý nhân sự thay Owner")
+  void shouldDenyMemberCreationWhenActorIsAdmin() {
+    // When / Then
     assertThatThrownBy(
             () ->
                 service.addMember(adminId, hotelId, "staff@test.vn", HotelMemberRole.RECEPTIONIST))
@@ -149,26 +157,33 @@ class HotelStaffServiceTests {
   }
 
   @Test
-  void unverifiedEmailReturnsFieldErrorAndStaleVersionReturnsConflict() {
+  @DisplayName("Tài khoản chưa xác minh trả lỗi đúng trường email khi được thêm làm nhân viên")
+  void shouldReturnEmailFieldIssueWhenStaffAccountIsUnverified() {
+    // Given
     when(accounts.findByEmail("unverified@test.vn"))
         .thenReturn(
             Optional.of(
                 new AccountSnapshot(
                     targetId, "U", "unverified@test.vn", true, false, Set.of("CUSTOMER"))));
 
+    // When / Then
     assertThatThrownBy(
             () ->
                 service.addMember(
                     ownerId, hotelId, "unverified@test.vn", HotelMemberRole.RECEPTIONIST))
-        .isInstanceOf(HotelException.class)
-        .satisfies(
-            ex -> {
-              HotelException he = (HotelException) ex;
-              assertThat(he.code()).isEqualTo(HotelErrorCode.STAFF_ACCOUNT_NOT_ELIGIBLE);
-              assertThat(he.fieldIssues()).hasSize(1);
-              assertThat(he.fieldIssues().getFirst().field()).isEqualTo("email");
+        .isInstanceOfSatisfying(
+            HotelException.class,
+            error -> {
+              assertThat(error.code()).isEqualTo(HotelErrorCode.STAFF_ACCOUNT_NOT_ELIGIBLE);
+              assertThat(error.fieldIssues()).hasSize(1);
+              assertThat(error.fieldIssues().getFirst().field()).isEqualTo("email");
             });
+  }
 
+  @Test
+  @DisplayName("Thu hồi nhân viên bằng version cũ trả lỗi xung đột")
+  void shouldRejectMemberRevocationWhenVersionIsStale() {
+    // Given
     UUID memberId = UUID.randomUUID();
     when(members.findById(hotelId, memberId))
         .thenReturn(
@@ -186,6 +201,7 @@ class HotelStaffServiceTests {
                     1L)));
     when(members.updateStatus(eq(memberId), eq(false), eq(0L), eq(ownerId), any())).thenReturn(0);
 
+    // When / Then
     assertThatThrownBy(() -> service.updateMemberStatus(ownerId, hotelId, memberId, "REVOKED", 0L))
         .isInstanceOf(HotelException.class)
         .extracting("code")

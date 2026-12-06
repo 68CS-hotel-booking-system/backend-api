@@ -69,28 +69,38 @@ class CreateContractServiceTests {
   class ExecuteTests {
 
     @Test
-    @DisplayName("Ném lỗi khi khách sạn hoặc chủ sở hữu không tồn tại")
-    void shouldThrowWhenHotelOrUserNotFound() {
+    @DisplayName("Không tạo hợp đồng khi khách sạn không tồn tại")
+    void shouldRejectContractWhenHotelDoesNotExist() {
+      // Given
+      UUID hotelId = UUID.randomUUID();
+      given(paymentHotelPort.existsById(hotelId)).willReturn(false);
+      var request =
+          command(hotelId, UUID.randomUUID(), HotelContract.ContractStatus.DRAFT, ADMIN_ID);
+
+      // When / Then
+      FinanceException error = assertThrows(FinanceException.class, () -> service.execute(request));
+      assertEquals(FinanceErrorCode.HOTEL_NOT_FOUND, error.code());
+      then(contractRepository).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("Không tạo hợp đồng khi chủ sở hữu không tồn tại")
+    void shouldRejectContractWhenOwnerDoesNotExist() {
       // Given
       UUID hotelId = UUID.randomUUID();
       UUID ownerId = UUID.randomUUID();
-      CreateContractCommand command =
-          command(hotelId, ownerId, HotelContract.ContractStatus.DRAFT, ADMIN_ID);
-
-      given(paymentHotelPort.existsById(hotelId)).willReturn(false);
-
-      // When & Then
-      FinanceException error = assertThrows(FinanceException.class, () -> service.execute(command));
-      assertEquals(FinanceErrorCode.HOTEL_NOT_FOUND, error.code());
-
-      // Given
       given(paymentHotelPort.existsById(hotelId)).willReturn(true);
       given(paymentIdentityPort.existsById(ownerId)).willReturn(false);
 
-      // When & Then
-      FinanceException userError =
-          assertThrows(FinanceException.class, () -> service.execute(command));
-      assertEquals(FinanceErrorCode.USER_NOT_FOUND, userError.code());
+      // When / Then
+      FinanceException error =
+          assertThrows(
+              FinanceException.class,
+              () ->
+                  service.execute(
+                      command(hotelId, ownerId, HotelContract.ContractStatus.DRAFT, ADMIN_ID)));
+      assertEquals(FinanceErrorCode.USER_NOT_FOUND, error.code());
+      then(contractRepository).shouldHaveNoInteractions();
     }
 
     @Test

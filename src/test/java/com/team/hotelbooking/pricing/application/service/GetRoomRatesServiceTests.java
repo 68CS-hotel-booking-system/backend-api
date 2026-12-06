@@ -29,6 +29,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -140,70 +142,44 @@ class GetRoomRatesServiceTests {
   @DisplayName("GetRoomRatesUseCase.execute")
   class ExecuteTests {
 
-    @Test
-    @DisplayName("Ném lỗi khi ngày kết thúc trước ngày bắt đầu hoặc vượt quá 90 ngày")
-    void shouldThrowWhenDatesInvalid() {
+    @ParameterizedTest(name = "Ngày kết thúc {0} → {1}")
+    @CsvSource({"2026-11-05,INVALID_DATE_RANGE", "2027-03-15,MAX_RANGE_EXCEEDED"})
+    @DisplayName("Từng khoảng ngày sai trả đúng mã lỗi tra cứu giá")
+    void shouldRejectRateGridWhenDateRangeIsInvalid(LocalDate end, PricingErrorCode expected) {
       // Given
-      UUID hotelId = UUID.randomUUID();
-      UUID roomTypeId = UUID.randomUUID();
       LocalDate start = LocalDate.of(2026, 11, 10);
-      LocalDate endBeforeStart = LocalDate.of(2026, 11, 5);
-      LocalDate endTooFar = LocalDate.of(2027, 3, 15);
+      var query = new GetRoomRatesQuery(ACTOR_ID, false, hotelId, roomTypeId, start, end);
 
-      // When & Then - Kết thúc trước bắt đầu
-      PricingException dateOrderError =
-          assertThrows(
-              PricingException.class,
-              () ->
-                  service.execute(
-                      new GetRoomRatesQuery(
-                          ACTOR_ID, false, hotelId, roomTypeId, start, endBeforeStart)));
-      assertEquals(PricingErrorCode.INVALID_DATE_RANGE, dateOrderError.code());
-
-      // When & Then - Vượt quá 90 ngày
-      PricingException maxRangeError =
-          assertThrows(
-              PricingException.class,
-              () ->
-                  service.execute(
-                      new GetRoomRatesQuery(
-                          ACTOR_ID, false, hotelId, roomTypeId, start, endTooFar)));
-      assertEquals(PricingErrorCode.MAX_RANGE_EXCEEDED, maxRangeError.code());
+      // When / Then
+      PricingException error = assertThrows(PricingException.class, () -> service.execute(query));
+      assertEquals(expected, error.code());
     }
 
-    @Test
-    @DisplayName("Ném lỗi khi khách sạn hoặc loại phòng không tồn tại")
-    void shouldThrowWhenHotelOrRoomTypeNotFound() {
+    @ParameterizedTest(name = "Thiếu {0} → {1}")
+    @CsvSource({"HOTEL,HOTEL_NOT_FOUND", "ROOM_TYPE,ROOM_TYPE_NOT_FOUND"})
+    @DisplayName("Khách sạn và loại phòng không có trong phạm vi được phân biệt bằng mã lỗi")
+    void shouldRejectRateGridWhenRequestedCatalogEntryIsMissing(
+        String missing, PricingErrorCode expected) {
       // Given
-      UUID hotelId = UUID.randomUUID();
-      UUID roomTypeId = UUID.randomUUID();
       LocalDate start = LocalDate.of(2026, 11, 1);
       LocalDate end = LocalDate.of(2026, 11, 5);
+      if (missing.equals("HOTEL")) {
+        given(pricingHotelPort.findManagementAccess(hotelId, ACTOR_ID, false))
+            .willReturn(Optional.empty());
+      } else {
+        givenAccess(hotelId, Level.OWNER, HotelStatus.ACTIVE);
+        given(pricingHotelPort.findActiveRoomType(roomTypeId, hotelId))
+            .willReturn(Optional.empty());
+      }
 
-      given(pricingHotelPort.findManagementAccess(hotelId, ACTOR_ID, false))
-          .willReturn(Optional.empty());
-
-      // When & Then - Không thấy khách sạn
-      PricingException hotelError =
+      // When / Then
+      PricingException error =
           assertThrows(
               PricingException.class,
               () ->
                   service.execute(
                       new GetRoomRatesQuery(ACTOR_ID, false, hotelId, roomTypeId, start, end)));
-      assertEquals(PricingErrorCode.HOTEL_NOT_FOUND, hotelError.code());
-
-      // Given - Khách sạn tồn tại nhưng loại phòng không thuộc khách sạn
-      givenAccess(hotelId, Level.OWNER, HotelStatus.ACTIVE);
-      given(pricingHotelPort.findActiveRoomType(roomTypeId, hotelId)).willReturn(Optional.empty());
-
-      // When & Then - Không thấy loại phòng
-      PricingException roomTypeError =
-          assertThrows(
-              PricingException.class,
-              () ->
-                  service.execute(
-                      new GetRoomRatesQuery(ACTOR_ID, false, hotelId, roomTypeId, start, end)));
-      assertEquals(PricingErrorCode.ROOM_TYPE_NOT_FOUND, roomTypeError.code());
+      assertEquals(expected, error.code());
     }
 
     @Test
