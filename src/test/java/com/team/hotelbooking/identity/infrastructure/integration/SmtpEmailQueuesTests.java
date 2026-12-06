@@ -1,14 +1,13 @@
 package com.team.hotelbooking.identity.infrastructure.integration;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
@@ -22,6 +21,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -34,219 +35,201 @@ import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-@DisplayName("Hàng đợi gửi email xác minh và đặt lại mật khẩu qua SMTP")
+@DisplayName("Adapter email: gửi sau commit và cô lập lỗi SMTP")
 class SmtpEmailQueuesTests {
+  enum EmailKind {
+    VERIFICATION,
+    PASSWORD_RESET
+  }
+
+  private static final UUID USER_ID = UUID.fromString("1d000000-0000-4000-8000-000000000005");
+  private static final Instant EXPIRES_AT = Instant.parse("2026-12-06T12:00:00Z");
 
   @AfterEach
-  void cleanUpTransactionSynchronization() {
+  void clearTransactionState() {
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
       TransactionSynchronizationManager.clearSynchronization();
     }
     TransactionSynchronizationManager.setActualTransactionActive(false);
   }
 
-  @Test
-  @DisplayName(
-      "Liên kết đặt lại mật khẩu đặt token trong fragment (#token=...), mã hóa ký tự đặc biệt và không dùng query (?token=)")
-  void passwordResetLinkUsesEncodedFragmentInsteadOfQuery() throws Exception {
-    JavaMailSender mailSender = mock(JavaMailSender.class);
-    AtomicReference<MimeMessage> captured = captureSentMessage(mailSender);
+  @ParameterizedTest
+  @EnumSource(EmailKind.class)
+  @DisplayName("Email đặt token đã mã hóa trong fragment của liên kết, không dùng query")
+  void shouldEncodeTokenInFragmentWhenEmailIsSent(EmailKind kind) throws Exception {
+    // Given
+    JavaMailSender mail = mock(JavaMailSender.class);
+    AtomicReference<MimeMessage> sent = captureMessage(mail);
+    beginTransaction();
+    enqueue(kind, mail, new SyncTaskExecutor(), "tok+en/1=2&3#4%20end");
 
-    SmtpPasswordResetEmailQueue queue =
-        new SmtpPasswordResetEmailQueue(
-            mailSender,
-            new SyncTaskExecutor(),
-            "http://localhost:5173/reset-password",
-            "noreply@hotel.test");
+    // When
+    commit();
 
-    String rawToken = "tok+en/1=2&3#4%20end";
-    String expectedLink =
-        "http://localhost:5173/reset-password#token=tok%2Ben%2F1%3D2%263%234%2520end";
-
-    TransactionSynchronizationManager.initSynchronization();
-    queue.enqueue(
-        UUID.randomUUID(), "user@example.com", rawToken, Instant.parse("2026-11-23T12:00:00Z"));
-    triggerAfterCommit();
-
-    String body = extractAllText(captured.get());
-    assertTrue(body.contains(expectedLink), "Expected fragment link in email body: " + body);
-    assertFalse(body.contains("?token="), "Token must not appear in query string: " + body);
+    // Then
+    assertThat(sent.get()).isNotNull();
+    String body = text(sent.get().getContent());
+    String path = kind == EmailKind.VERIFICATION ? "verify-email" : "reset-password";
+    assertThat(body)
+        .contains("http://localhost:5173/" + path + "#token=tok%2Ben%2F1%3D2%263%234%2520end")
+        .doesNotContain("?token=");
+    assertThat(sent.get().getAllRecipients())
+        .extracting(Object::toString)
+        .containsExactly("user@example.com");
   }
 
-  @Test
-  @DisplayName(
-      "Liên kết xác minh email đặt token trong fragment (#token=...), mã hóa ký tự đặc biệt và không dùng query (?token=)")
-  void verificationLinkUsesEncodedFragmentInsteadOfQuery() throws Exception {
-    JavaMailSender mailSender = mock(JavaMailSender.class);
-    AtomicReference<MimeMessage> captured = captureSentMessage(mailSender);
-
-    SmtpVerificationEmailQueue queue =
-        new SmtpVerificationEmailQueue(
-            mailSender,
-            new SyncTaskExecutor(),
-            "noreply@hotel.test",
-            "http://localhost:5173/verify-email");
-
-    String rawToken = "ver+if/a=b&c#d%20z";
-    String expectedLink = "http://localhost:5173/verify-email#token=ver%2Bif%2Fa%3Db%26c%23d%2520z";
-
-    TransactionSynchronizationManager.initSynchronization();
-    TransactionSynchronizationManager.setActualTransactionActive(true);
-    queue.enqueue(
-        UUID.randomUUID(), "user@example.com", rawToken, Instant.parse("2026-11-23T12:00:00Z"));
-    triggerAfterCommit();
-
-    String body = extractAllText(captured.get());
-    assertTrue(body.contains(expectedLink), "Expected fragment link in email body: " + body);
-    assertFalse(body.contains("?token="), "Token must not appear in query string: " + body);
-  }
-
-  @Test
-  @DisplayName(
-      "Lỗi SMTP hoặc từ chối TaskExecutor trong afterCommit của quên mật khẩu không lan truyền ra luồng gọi")
-  void passwordResetAfterCommitSwallowsSmtpAndExecutorFailures() {
-    JavaMailSender mailSender = mock(JavaMailSender.class);
-    doThrow(new MailSendException("SMTP down"))
-        .when(mailSender)
-        .send(any(MimeMessagePreparator.class));
-
+  @ParameterizedTest
+  @EnumSource(EmailKind.class)
+  @DisplayName("Commit chỉ giao email cho executor, không gửi SMTP trên thread gọi")
+  void shouldDispatchEmailAsynchronouslyWhenTransactionCommits(EmailKind kind) {
+    // Given
+    JavaMailSender mail = mock(JavaMailSender.class);
     List<Runnable> submitted = new ArrayList<>();
-    TaskExecutor capturingExecutor = submitted::add;
+    beginTransaction();
+    enqueue(kind, mail, submitted::add, "token");
+    assertThat(submitted).isEmpty();
+    verifyNoInteractions(mail);
 
-    SmtpPasswordResetEmailQueue queue =
-        new SmtpPasswordResetEmailQueue(
-            mailSender,
-            capturingExecutor,
-            "http://localhost:5173/reset-password",
-            "noreply@hotel.test");
+    // When
+    commit();
 
-    TransactionSynchronizationManager.initSynchronization();
-    queue.enqueue(
-        UUID.randomUUID(), "user@example.com", "reset-tok", Instant.parse("2026-11-23T12:00:00Z"));
-
-    // afterCommit hands off to TaskExecutor and returns without invoking SMTP synchronously.
-    assertDoesNotThrow(SmtpEmailQueuesTests::triggerAfterCommit);
-    assertEquals(1, submitted.size());
-
-    // Running the background task catches SMTP failure without throwing.
-    assertDoesNotThrow(() -> submitted.getFirst().run());
-    verify(mailSender).send(any(MimeMessagePreparator.class));
-
-    // Executor rejection also does not propagate out of afterCommit.
-    TransactionSynchronizationManager.clearSynchronization();
-    TransactionSynchronizationManager.initSynchronization();
-    SmtpPasswordResetEmailQueue rejectedQueue =
-        new SmtpPasswordResetEmailQueue(
-            mailSender,
-            task -> {
-              throw new TaskRejectedException("Queue full");
-            },
-            "http://localhost:5173/reset-password",
-            "noreply@hotel.test");
-    rejectedQueue.enqueue(
-        UUID.randomUUID(), "user@example.com", "reset-tok", Instant.parse("2026-11-23T12:00:00Z"));
-    assertDoesNotThrow(SmtpEmailQueuesTests::triggerAfterCommit);
+    // Then
+    assertThat(submitted).hasSize(1);
+    verifyNoInteractions(mail);
   }
 
-  @Test
-  @DisplayName(
-      "Lỗi SMTP hoặc từ chối TaskExecutor trong afterCommit của email xác minh không lan truyền ra luồng gọi")
-  void verificationAfterCommitSwallowsSmtpAndExecutorFailures() {
-    JavaMailSender mailSender = mock(JavaMailSender.class);
-    doThrow(new RuntimeException("Unexpected SMTP failure"))
-        .when(mailSender)
-        .send(any(MimeMessagePreparator.class));
-
+  @ParameterizedTest
+  @EnumSource(EmailKind.class)
+  @DisplayName("Rollback không giao tác vụ gửi email cho executor")
+  void shouldNotDispatchEmailWhenTransactionRollsBack(EmailKind kind) {
+    // Given
+    JavaMailSender mail = mock(JavaMailSender.class);
     List<Runnable> submitted = new ArrayList<>();
-    TaskExecutor capturingExecutor = submitted::add;
+    beginTransaction();
+    enqueue(kind, mail, submitted::add, "token");
 
-    SmtpVerificationEmailQueue queue =
-        new SmtpVerificationEmailQueue(
-            mailSender,
-            capturingExecutor,
-            "noreply@hotel.test",
-            "http://localhost:5173/verify-email");
+    // When
+    for (var synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+      synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+    }
 
-    TransactionSynchronizationManager.initSynchronization();
-    TransactionSynchronizationManager.setActualTransactionActive(true);
-    queue.enqueue(
-        UUID.randomUUID(), "user@example.com", "verify-tok", Instant.parse("2026-11-23T12:00:00Z"));
+    // Then
+    assertThat(submitted).isEmpty();
+    verifyNoInteractions(mail);
+  }
 
-    assertDoesNotThrow(SmtpEmailQueuesTests::triggerAfterCommit);
-    assertEquals(1, submitted.size());
-    assertDoesNotThrow(() -> submitted.getFirst().run());
-    verify(mailSender).send(any(MimeMessagePreparator.class));
+  @ParameterizedTest
+  @EnumSource(EmailKind.class)
+  @DisplayName("Lỗi SMTP trong tác vụ nền được cô lập khỏi luồng gọi")
+  void shouldContainDeliveryFailureWhenSmtpIsUnavailable(EmailKind kind) {
+    // Given
+    JavaMailSender mail = mock(JavaMailSender.class);
+    willThrow(new MailSendException("SMTP unavailable"))
+        .given(mail)
+        .send(any(MimeMessagePreparator.class));
+    List<Runnable> submitted = new ArrayList<>();
+    beginTransaction();
+    enqueue(kind, mail, submitted::add, "token");
+    commit();
+    assertThat(submitted).hasSize(1);
 
-    TransactionSynchronizationManager.clearSynchronization();
-    TransactionSynchronizationManager.initSynchronization();
-    TransactionSynchronizationManager.setActualTransactionActive(true);
-    SmtpVerificationEmailQueue rejectedQueue =
-        new SmtpVerificationEmailQueue(
-            mailSender,
-            task -> {
-              throw new TaskRejectedException("Queue full");
-            },
-            "noreply@hotel.test",
-            "http://localhost:5173/verify-email");
-    rejectedQueue.enqueue(
-        UUID.randomUUID(), "user@example.com", "verify-tok", Instant.parse("2026-11-23T12:00:00Z"));
-    assertDoesNotThrow(SmtpEmailQueuesTests::triggerAfterCommit);
+    // When / Then
+    assertThatCode(() -> submitted.getFirst().run()).doesNotThrowAnyException();
+    verify(mail).send(any(MimeMessagePreparator.class));
+  }
+
+  @ParameterizedTest
+  @EnumSource(EmailKind.class)
+  @DisplayName("Executor đầy không làm commit đã hoàn tất bị báo thất bại")
+  void shouldContainDispatchFailureWhenExecutorRejectsTask(EmailKind kind) {
+    // Given
+    JavaMailSender mail = mock(JavaMailSender.class);
+    TaskExecutor rejected =
+        task -> {
+          throw new TaskRejectedException("Queue full");
+        };
+    beginTransaction();
+    enqueue(kind, mail, rejected, "token");
+
+    // When / Then
+    assertThatCode(SmtpEmailQueuesTests::commit).doesNotThrowAnyException();
+    verifyNoInteractions(mail);
   }
 
   @Test
-  @DisplayName("Spring Boot tự động tiêm applicationTaskExecutor vào cả hai hàng đợi SMTP")
-  void springContextWiresApplicationTaskExecutorIntoBothQueues() {
-    new ApplicationContextRunner()
-        .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))
-        .withBean(JavaMailSender.class, () -> mock(JavaMailSender.class))
-        .withUserConfiguration(SmtpPasswordResetEmailQueue.class, SmtpVerificationEmailQueue.class)
-        .withPropertyValues(
-            "auth.password-reset-url=http://localhost:5173/reset-password",
-            "auth.verification-url=http://localhost:5173/verify-email",
-            "auth.mail-from=noreply@hotel.test")
-        .run(
-            context -> {
-              assertTrue(context.containsBean("applicationTaskExecutor"));
-              assertTrue(context.getBeansOfType(SmtpPasswordResetEmailQueue.class).size() == 1);
-              assertTrue(context.getBeansOfType(SmtpVerificationEmailQueue.class).size() == 1);
-            });
+  @DisplayName("Cấu hình Spring tạo được cả hai adapter với applicationTaskExecutor")
+  void shouldWireEmailAdaptersWhenApplicationExecutorIsAvailable() {
+    // Given
+    var contextRunner =
+        new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))
+            .withBean(JavaMailSender.class, () -> mock(JavaMailSender.class))
+            .withUserConfiguration(
+                SmtpPasswordResetEmailQueue.class, SmtpVerificationEmailQueue.class)
+            .withPropertyValues(
+                "auth.password-reset-url=http://localhost:5173/reset-password",
+                "auth.verification-url=http://localhost:5173/verify-email",
+                "auth.mail-from=noreply@hotel.test");
+
+    // When / Then
+    contextRunner.run(
+        context -> {
+          assertThat(context.getStartupFailure()).isNull();
+          assertThat(context.containsBean("applicationTaskExecutor")).isTrue();
+          assertThat(context.getBeansOfType(SmtpPasswordResetEmailQueue.class)).hasSize(1);
+          assertThat(context.getBeansOfType(SmtpVerificationEmailQueue.class)).hasSize(1);
+        });
   }
 
-  private static AtomicReference<MimeMessage> captureSentMessage(JavaMailSender mailSender) {
+  private void enqueue(
+      EmailKind kind, JavaMailSender mail, TaskExecutor executor, String rawToken) {
+    if (kind == EmailKind.VERIFICATION) {
+      new SmtpVerificationEmailQueue(
+              mail, executor, "noreply@hotel.test", "http://localhost:5173/verify-email")
+          .enqueue(USER_ID, "user@example.com", rawToken, EXPIRES_AT);
+    } else {
+      new SmtpPasswordResetEmailQueue(
+              mail, executor, "http://localhost:5173/reset-password", "noreply@hotel.test")
+          .enqueue(USER_ID, "user@example.com", rawToken, EXPIRES_AT);
+    }
+  }
+
+  private static void beginTransaction() {
+    TransactionSynchronizationManager.initSynchronization();
+    TransactionSynchronizationManager.setActualTransactionActive(true);
+  }
+
+  private static void commit() {
+    for (var synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+      synchronization.afterCommit();
+    }
+  }
+
+  private static AtomicReference<MimeMessage> captureMessage(JavaMailSender mail) {
     AtomicReference<MimeMessage> captured = new AtomicReference<>();
-    doAnswer(
+    willAnswer(
             invocation -> {
-              MimeMessagePreparator preparator = invocation.getArgument(0);
-              MimeMessage mimeMessage = new MimeMessage(Session.getInstance(new Properties()));
-              preparator.prepare(mimeMessage);
-              captured.set(mimeMessage);
+              MimeMessage message = new MimeMessage(Session.getInstance(new Properties()));
+              invocation.<MimeMessagePreparator>getArgument(0).prepare(message);
+              captured.set(message);
               return null;
             })
-        .when(mailSender)
+        .given(mail)
         .send(any(MimeMessagePreparator.class));
     return captured;
   }
 
-  private static void triggerAfterCommit() {
-    for (TransactionSynchronization sync :
-        TransactionSynchronizationManager.getSynchronizations()) {
-      sync.afterCommit();
+  private static String text(Object content) throws Exception {
+    if (content instanceof String value) {
+      return value;
     }
-  }
-
-  private static String extractAllText(MimeMessage message) throws Exception {
-    StringBuilder out = new StringBuilder();
-    collectText(message.getContent(), out);
-    return out.toString();
-  }
-
-  private static void collectText(Object content, StringBuilder out) throws Exception {
-    if (content instanceof String text) {
-      out.append(text).append('\n');
-    } else if (content instanceof MimeMultipart multipart) {
+    if (content instanceof MimeMultipart multipart) {
+      StringBuilder value = new StringBuilder();
       for (int i = 0; i < multipart.getCount(); i++) {
-        collectText(multipart.getBodyPart(i).getContent(), out);
+        value.append(text(multipart.getBodyPart(i).getContent()));
       }
+      return value.toString();
     }
+    return "";
   }
 }
