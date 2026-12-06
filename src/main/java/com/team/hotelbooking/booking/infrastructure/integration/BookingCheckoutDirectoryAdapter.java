@@ -18,20 +18,19 @@ public class BookingCheckoutDirectoryAdapter implements BookingCheckoutDirectory
   private final BookingRepository bookings;
   private final BookingInventoryPort inventory;
 
-  public BookingCheckoutDirectoryAdapter(
-      BookingRepository bookings, BookingInventoryPort inventory) {
-    this.bookings = bookings;
-    this.inventory = inventory;
-  }
+  private final BookingEmailNotifications emails;
 
   public BookingCheckoutDirectoryAdapter(
       BookingRepository bookings,
       BookingInventoryPort inventory,
       com.team.hotelbooking.pricing.VoucherDirectory vouchers,
-      java.time.Clock clock) {
-    this(bookings, inventory);
+      java.time.Clock clock,
+      BookingEmailNotifications emails) {
+    this.bookings = bookings;
+    this.inventory = inventory;
     this.vouchers = vouchers;
     this.clock = clock;
+    this.emails = emails;
   }
 
   @Override
@@ -55,6 +54,7 @@ public class BookingCheckoutDirectoryAdapter implements BookingCheckoutDirectory
       throw new IllegalStateException("Không thể xác nhận đơn đã khóa.");
     }
     if (vouchers != null) vouchers.consume(bookingId);
+    emails.enqueueConfirmation(booking.get(), now);
     return true;
   }
 
@@ -64,6 +64,14 @@ public class BookingCheckoutDirectoryAdapter implements BookingCheckoutDirectory
       return false;
     }
     return bookings.updateStatus(bookingId, Booking.Status.valueOf(status), updatedAt);
+  }
+
+  @Override
+  public boolean lockForStayOperation(UUID bookingId) {
+    return bookings
+        .lockById(bookingId)
+        .map(booking -> booking.status() != Booking.Status.CANCELLED)
+        .orElse(true);
   }
 
   @Override

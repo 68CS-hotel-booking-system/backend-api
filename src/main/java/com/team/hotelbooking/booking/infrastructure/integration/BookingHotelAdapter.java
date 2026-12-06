@@ -26,4 +26,17 @@ public class BookingHotelAdapter implements BookingHotelPort {
   public boolean hasOperationalAccess(UUID hotelId, UUID actorId) {
     return hotelDirectory.hasManagementAccess(actorId, hotelId);
   }
+
+  @Override
+  public boolean canManageVouchers(UUID hotelId, UUID actorId, boolean admin) {
+    return hotelDirectory
+        .findManagementAccess(hotelId, actorId, admin)
+        .map(
+            access ->
+                switch (access.level()) {
+                  case ADMIN, OWNER, MANAGER -> true;
+                  case RECEPTIONIST, NONE -> false;
+                })
+        .orElse(false);
+  }
 }

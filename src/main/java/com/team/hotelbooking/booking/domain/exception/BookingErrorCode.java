@@ -5,8 +5,6 @@ import com.team.hotelbooking.shared.exception.ErrorCode;
 public enum BookingErrorCode implements ErrorCode {
   ADMIN_BOOKING_FORBIDDEN(
       "Tài khoản quản trị hệ thống không được đặt phòng cá nhân. Vui lòng sử dụng tài khoản khách hàng riêng."),
-  BOOKING_NOT_CANCELLABLE(
-      "Chỉ được hủy đơn chưa thanh toán. Vui lòng liên hệ hỗ trợ với đơn đã xác nhận."),
   BOOKING_PAYMENT_IN_PROGRESS(
       "Đơn có giao dịch đã thanh toán hoặc phiên thanh toán còn hiệu lực. Vui lòng kiểm tra thanh toán hoặc liên hệ hỗ trợ."),
   VALIDATION_FAILED("Dữ liệu đặt phòng không hợp lệ."),

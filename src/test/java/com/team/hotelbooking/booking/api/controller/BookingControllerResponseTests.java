@@ -75,6 +75,11 @@ class BookingControllerResponseTests {
 
   @Mock private CancelHotelBookingUseCase cancelHotelBookingUseCase;
   @Mock private CancelBookingUseCase cancelBookingUseCase;
+
+  @Mock
+  private com.team.hotelbooking.booking.application.usecase.GetCancellationQuoteUseCase
+      cancellationQuoteUseCase;
+
   @Mock private QuoteVoucherUseCase quoteVoucherUseCase;
 
   private MockMvc mvc;
@@ -95,7 +100,8 @@ class BookingControllerResponseTests {
                     listCustomerBookingsUseCase,
                     getCustomerBookingDetailUseCase,
                     paginationSupport),
-                new BookingCheckoutController(quoteVoucherUseCase, cancelBookingUseCase),
+                new BookingCheckoutController(quoteVoucherUseCase),
+                new BookingCancellationController(cancelBookingUseCase, cancellationQuoteUseCase),
                 new ManagementBookingController(
                     listManagementBookingsUseCase,
                     getManagementBookingDetailUseCase,
@@ -109,17 +115,20 @@ class BookingControllerResponseTests {
   }
 
   @Test
-  @DisplayName("POST hủy đơn giữ dạng chi tiết đơn và bổ sung khoản hoàn đang chờ")
+  @DisplayName("POST hủy đơn trả trạng thái và khoản hoàn đang chờ")
   void shouldReturnCancellationAlongsideBookingFields() throws Exception {
     // Given
-    given(cancelBookingUseCase.execute(CUSTOMER_ID, BOOKING_ID))
-        .willReturn(new CancelBookingResult(sampleDetailResult(), 0, 500_000, "PENDING"));
+    given(
+            cancelBookingUseCase.execute(
+                new com.team.hotelbooking.booking.application.command.CancelBookingCommand(
+                    CUSTOMER_ID, BOOKING_ID)))
+        .willReturn(new CancelBookingResult("CANCELLED", "VND", 0, 500_000, "PENDING"));
 
     // When / Then
     mvc.perform(post("/api/v1/bookings/{bookingId}/cancel", BOOKING_ID).principal(PRINCIPAL))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(jsonPath("$.data.id").value(BOOKING_ID.toString()))
+        .andExpect(jsonPath("$.data.status").value("CANCELLED"))
         .andExpect(jsonPath("$.data.cancellation.cancellationFeeAmount").value(0))
         .andExpect(jsonPath("$.data.cancellation.refundAmount").value(500_000))
         .andExpect(jsonPath("$.data.cancellation.refundStatus").value("PENDING"));

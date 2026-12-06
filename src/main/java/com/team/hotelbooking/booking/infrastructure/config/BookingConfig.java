@@ -1,21 +1,30 @@
 package com.team.hotelbooking.booking.infrastructure.config;
 
+import com.team.hotelbooking.booking.BookingCancellationPaymentGateway;
 import com.team.hotelbooking.booking.BookingCheckoutDirectory;
 import com.team.hotelbooking.booking.application.port.BookingHotelPort;
 import com.team.hotelbooking.booking.application.port.BookingIdentityPort;
 import com.team.hotelbooking.booking.application.port.BookingInventoryPort;
 import com.team.hotelbooking.booking.application.port.BookingPricingPort;
+import com.team.hotelbooking.booking.application.service.VoucherApplicationService;
+import com.team.hotelbooking.booking.application.usecase.CancelHotelBookingUseCase;
 import com.team.hotelbooking.booking.application.usecase.CreateBookingUseCase;
 import com.team.hotelbooking.booking.application.usecase.GetCustomerBookingDetailUseCase;
 import com.team.hotelbooking.booking.application.usecase.GetManagementBookingDetailUseCase;
 import com.team.hotelbooking.booking.application.usecase.ListCustomerBookingsUseCase;
 import com.team.hotelbooking.booking.application.usecase.ListManagementBookingsUseCase;
+import com.team.hotelbooking.booking.application.usecase.QuoteVoucherUseCase;
+import com.team.hotelbooking.booking.application.usecase.SaveVoucherUseCase;
+import com.team.hotelbooking.booking.application.usecase.impl.CancelHotelBookingService;
 import com.team.hotelbooking.booking.application.usecase.impl.CreateBookingService;
 import com.team.hotelbooking.booking.application.usecase.impl.GetCustomerBookingDetailService;
 import com.team.hotelbooking.booking.application.usecase.impl.GetManagementBookingDetailService;
 import com.team.hotelbooking.booking.application.usecase.impl.ListCustomerBookingsService;
 import com.team.hotelbooking.booking.application.usecase.impl.ListManagementBookingsService;
+import com.team.hotelbooking.booking.application.usecase.impl.QuoteVoucherService;
+import com.team.hotelbooking.booking.application.usecase.impl.SaveVoucherService;
 import com.team.hotelbooking.booking.domain.repository.BookingRepository;
+import com.team.hotelbooking.booking.domain.repository.VoucherRepository;
 import com.team.hotelbooking.booking.infrastructure.integration.BookingCheckoutDirectoryAdapter;
 import com.team.hotelbooking.shared.config.PaginationProperties;
 import java.time.Clock;
@@ -34,6 +43,55 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Configuration
 public class BookingConfig {
+  @Bean
+  public SaveVoucherUseCase saveVoucherUseCase(
+      BookingIdentityPort accounts,
+      BookingHotelPort hotels,
+      VoucherRepository vouchers,
+      Clock clock,
+      PlatformTransactionManager transactionManager) {
+    var service = new SaveVoucherService(accounts, hotels, vouchers, clock);
+    var transaction = new TransactionTemplate(transactionManager);
+    return command ->
+        Objects.requireNonNull(transaction.execute(status -> service.execute(command)));
+  }
+
+  @Bean
+  public QuoteVoucherUseCase quoteVoucherUseCase(
+      BookingIdentityPort accounts,
+      BookingPricingPort pricing,
+      VoucherApplicationService vouchers,
+      PlatformTransactionManager transactionManager) {
+    var service = new QuoteVoucherService(accounts, pricing, vouchers);
+    var transaction = new TransactionTemplate(transactionManager);
+    transaction.setReadOnly(true);
+    return (customerId, code, stay) ->
+        Objects.requireNonNull(
+            transaction.execute(status -> service.execute(customerId, code, stay)));
+  }
+
+  @Bean
+  public CancelHotelBookingUseCase cancelHotelBookingUseCase(
+      BookingRepository bookings,
+      BookingInventoryPort inventory,
+      BookingCancellationPaymentGateway payments,
+      Clock clock,
+      BookingIdentityPort accounts,
+      BookingHotelPort hotels,
+      PlatformTransactionManager transactionManager) {
+    var service =
+        new CancelHotelBookingService(bookings, inventory, payments, clock, accounts, hotels);
+    var transaction = new TransactionTemplate(transactionManager);
+    return command ->
+        Objects.requireNonNull(transaction.execute(status -> service.execute(command)));
+  }
+
+  @Bean
+  public VoucherApplicationService voucherApplicationService(
+      VoucherRepository vouchers, Clock clock) {
+    return new VoucherApplicationService(vouchers, clock);
+  }
+
   @Bean
   public com.team.hotelbooking.booking.application.usecase.GetOperationsReportUseCase
       getOperationsReportUseCase(
@@ -206,19 +264,38 @@ public class BookingConfig {
   }
 
   @Bean
+  public com.team.hotelbooking.booking.infrastructure.integration.BookingEmailNotifications
+      bookingEmailNotifications(
+          org.springframework.jdbc.core.simple.JdbcClient jdbc,
+          org.springframework.mail.javamail.JavaMailSender mail,
+          @Value("${auth.mail-from}") String from,
+          Clock clock,
+          PlatformTransactionManager transactionManager) {
+    return new com.team.hotelbooking.booking.infrastructure.integration.BookingEmailNotifications(
+        jdbc, mail, from, clock, new TransactionTemplate(transactionManager));
+  }
+
+  @Bean
   public BookingCheckoutDirectory bookingCheckoutDirectory(
+      com.team.hotelbooking.booking.infrastructure.integration.BookingEmailNotifications emails,
       com.team.hotelbooking.pricing.VoucherDirectory vouchers,
       Clock clock,
       BookingRepository bookings,
       BookingInventoryPort inventory,
       PlatformTransactionManager transactionManager) {
     BookingCheckoutDirectoryAdapter adapter =
-        new BookingCheckoutDirectoryAdapter(bookings, inventory, vouchers, clock);
+        new BookingCheckoutDirectoryAdapter(bookings, inventory, vouchers, clock, emails);
     TransactionTemplate readOnlyTx = new TransactionTemplate(transactionManager);
     readOnlyTx.setReadOnly(true);
     TransactionTemplate writeTx = new TransactionTemplate(transactionManager);
 
     return new BookingCheckoutDirectory() {
+      @Override
+      public boolean lockForStayOperation(UUID bookingId) {
+        return Boolean.TRUE.equals(
+            writeTx.execute(status -> adapter.lockForStayOperation(bookingId)));
+      }
+
       @Override
       public Optional<BookingCheckoutSnapshot> lockById(UUID bookingId) {
         return Objects.requireNonNull(writeTx.execute(status -> adapter.lockById(bookingId)));

@@ -1,9 +1,7 @@
 package com.team.hotelbooking.booking.api.controller;
 
 import com.team.hotelbooking.booking.api.dto.request.QuoteVoucherRequest;
-import com.team.hotelbooking.booking.api.dto.response.CancelBookingResponse;
 import com.team.hotelbooking.booking.api.dto.response.VoucherQuoteResponse;
-import com.team.hotelbooking.booking.application.usecase.CancelBookingUseCase;
 import com.team.hotelbooking.booking.application.usecase.QuoteVoucherUseCase;
 import com.team.hotelbooking.shared.web.ApiResponse;
 import jakarta.validation.Valid;
@@ -11,7 +9,6 @@ import java.security.Principal;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,7 +20,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class BookingCheckoutController {
 
   private final QuoteVoucherUseCase quoteVoucherUseCase;
-  private final CancelBookingUseCase cancelBookingUseCase;
 
   @PostMapping("/voucher-quote")
   public ResponseEntity<ApiResponse<VoucherQuoteResponse>> quoteVoucher(
@@ -35,14 +31,5 @@ public class BookingCheckoutController {
         .header("Cache-Control", "no-store")
         .body(
             ApiResponse.success("Báo giá voucher thành công.", VoucherQuoteResponse.from(result)));
-  }
-
-  @PostMapping("/{bookingId}/cancel")
-  public ResponseEntity<ApiResponse<CancelBookingResponse>> cancelBooking(
-      @PathVariable("bookingId") UUID bookingId, Principal principal) {
-    var result = cancelBookingUseCase.execute(UUID.fromString(principal.getName()), bookingId);
-    return ResponseEntity.ok()
-        .header("Cache-Control", "no-store")
-        .body(ApiResponse.success("Đã đóng đơn đặt phòng.", CancelBookingResponse.from(result)));
   }
 }

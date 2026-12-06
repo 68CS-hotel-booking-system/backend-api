@@ -82,7 +82,7 @@ class ExpirePendingBookingsServiceTests {
     int expired = service.expireDue(10);
 
     assertThat(expired).isZero();
-    then(inventory).should(never()).release(any(), anyBoolean());
+    then(inventory).should(never()).release(any(Booking.class), anyBoolean());
     then(bookings).should(never()).cancelPending(any(), any(), any(), any());
   }
 }
