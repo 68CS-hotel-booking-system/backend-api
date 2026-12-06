@@ -23,10 +23,58 @@ public record Hotel(
     Short starRating,
     LocalTime checkInTime,
     LocalTime checkOutTime,
+    CancellationPolicy cancellationPolicy,
     Status status,
     Instant createdAt,
     Instant updatedAt,
     long version) {
+
+  public Hotel(
+      UUID id,
+      UUID ownerId,
+      UUID cityId,
+      String name,
+      String slug,
+      String description,
+      String address,
+      String contactPhone,
+      String contactEmail,
+      BigDecimal latitude,
+      BigDecimal longitude,
+      Short starRating,
+      LocalTime checkInTime,
+      LocalTime checkOutTime,
+      Status status,
+      Instant createdAt,
+      Instant updatedAt,
+      long version) {
+    this(
+        id,
+        ownerId,
+        cityId,
+        name,
+        slug,
+        description,
+        address,
+        contactPhone,
+        contactEmail,
+        latitude,
+        longitude,
+        starRating,
+        checkInTime,
+        checkOutTime,
+        CancellationPolicy.defaultFlexible(),
+        status,
+        createdAt,
+        updatedAt,
+        version);
+  }
+
+  public Hotel {
+    if (cancellationPolicy == null) {
+      cancellationPolicy = CancellationPolicy.defaultFlexible();
+    }
+  }
 
   private static final Pattern PHONE = Pattern.compile("\\+?[0-9]{8,15}");
   private static final Pattern EMAIL = Pattern.compile("[^\\s@]+@[^\\s@]+\\.[^\\s@]+");
@@ -106,6 +154,7 @@ public record Hotel(
         starRating,
         checkInTime,
         checkOutTime,
+        CancellationPolicy.defaultFlexible(),
         Status.DRAFT,
         now,
         now,
@@ -139,6 +188,34 @@ public record Hotel(
       LocalTime checkInTime,
       LocalTime checkOutTime,
       Instant now) {
+    return updateDetails(
+        name,
+        description,
+        address,
+        contactPhone,
+        contactEmail,
+        latitude,
+        longitude,
+        starRating,
+        checkInTime,
+        checkOutTime,
+        null,
+        now);
+  }
+
+  public Hotel updateDetails(
+      String name,
+      String description,
+      String address,
+      String contactPhone,
+      String contactEmail,
+      BigDecimal latitude,
+      BigDecimal longitude,
+      Short starRating,
+      LocalTime checkInTime,
+      LocalTime checkOutTime,
+      CancellationPolicy cancellationPolicy,
+      Instant now) {
 
     if (now == null) {
       throw invalid("Thời điểm cập nhật là bắt buộc.");
@@ -152,7 +229,8 @@ public record Hotel(
         && longitude == null
         && starRating == null
         && checkInTime == null
-        && checkOutTime == null) {
+        && checkOutTime == null
+        && cancellationPolicy == null) {
       throw new HotelException(
           HotelErrorCode.INVALID_REQUEST, "Phải có ít nhất một thông tin khách sạn cần cập nhật.");
     }
@@ -191,6 +269,7 @@ public record Hotel(
         starRating == null ? this.starRating : starRating,
         checkInTime == null ? this.checkInTime : checkInTime,
         checkOutTime == null ? this.checkOutTime : checkOutTime,
+        cancellationPolicy == null ? this.cancellationPolicy : cancellationPolicy,
         status,
         createdAt,
         now,
@@ -263,6 +342,7 @@ public record Hotel(
         starRating,
         checkInTime,
         checkOutTime,
+        cancellationPolicy,
         nextStatus,
         createdAt,
         now,

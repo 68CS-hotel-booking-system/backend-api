@@ -43,6 +43,70 @@ public class JpaBookingRepositoryAdapter implements BookingRepository {
   private final BookingPersistenceMapper mapper;
 
   @Override
+  public void cancelConfirmed(UUID bookingId, Instant now, UUID actorId, String reason) {
+    cancelConfirmed(bookingId, now, actorId, reason, 0L, 0L);
+  }
+
+  @Override
+  public void cancelConfirmed(
+      UUID bookingId,
+      Instant now,
+      UUID actorId,
+      String reason,
+      long cancellationFeeAmount,
+      long refundAmountSnapshot) {
+    var entity = bookingJpaRepository.findById(bookingId).orElseThrow();
+    if (entity.getStatus() != BookingJpaEntity.DbStatus.CONFIRMED)
+      throw new IllegalStateException("Invalid paid cancellation transition");
+    var history = new BookingStatusHistoryJpaEntity();
+    history.setId(UUID.randomUUID());
+    history.setBookingId(bookingId);
+    history.setFromStatus(entity.getStatus());
+    history.setToStatus(BookingJpaEntity.DbStatus.CANCELLED);
+    history.setChangedByUserId(actorId);
+    history.setReason(
+        refundAmountSnapshot > 0
+            ? (cancellationFeeAmount > 0
+                ? "Khách hủy theo chính sách bậc; hoàn "
+                    + refundAmountSnapshot
+                    + " VND, phí hủy "
+                    + cancellationFeeAmount
+                    + " VND."
+                : "Khách hủy trước hạn miễn phí; hoàn 100% số tiền đã thu.")
+            : "Khách hủy sau hạn miễn phí hoàn tiền (hoàn 0%).");
+    history.setCreatedAt(now);
+    entity.setStatus(history.getToStatus());
+    entity.setCancellationFeeAmount(cancellationFeeAmount);
+    entity.setRefundAmountSnapshot(refundAmountSnapshot);
+    entity.setUpdatedAt(now);
+    bookingJpaRepository.saveAndFlush(entity);
+    bookingStatusHistoryJpaRepository.saveAndFlush(history);
+  }
+
+  @Override
+  public void cancelPending(UUID bookingId, Booking.Status status, Instant now, UUID actorId) {
+    var entity = bookingJpaRepository.findById(bookingId).orElseThrow();
+    if (entity.getStatus() != BookingJpaEntity.DbStatus.PENDING_PAYMENT
+        || (status != Booking.Status.CANCELLED && status != Booking.Status.EXPIRED))
+      throw new IllegalStateException("Invalid locked cancellation transition");
+    var history = new BookingStatusHistoryJpaEntity();
+    history.setId(UUID.randomUUID());
+    history.setBookingId(bookingId);
+    history.setFromStatus(entity.getStatus());
+    history.setToStatus(BookingJpaEntity.DbStatus.valueOf(status.name()));
+    history.setChangedByUserId(actorId);
+    history.setReason(
+        status == Booking.Status.EXPIRED
+            ? "Đơn đã hết hạn thanh toán."
+            : "Khách hủy đơn chưa thanh toán.");
+    history.setCreatedAt(now);
+    entity.setStatus(history.getToStatus());
+    entity.setUpdatedAt(now);
+    bookingJpaRepository.saveAndFlush(entity);
+    bookingStatusHistoryJpaRepository.saveAndFlush(history);
+  }
+
+  @Override
   public Booking add(Booking booking) {
     BookingJpaEntity newBooking = mapper.toBookingEntity(booking);
     // UUID đã được cấp ở domain; version null đánh dấu đây là bản ghi mới cho Spring Data JPA.
@@ -159,6 +223,14 @@ public class JpaBookingRepositoryAdapter implements BookingRepository {
   }
 
   @Override
+  public Optional<Booking> findByCustomerIdAndIdempotencyKey(
+      UUID customerId, String idempotencyKey) {
+    return bookingJpaRepository
+        .findByCustomerIdAndIdempotencyKey(customerId, idempotencyKey)
+        .map(this::loadFullBooking);
+  }
+
+  @Override
   public Optional<Booking> findByIdAndHotelId(UUID bookingId, UUID hotelId) {
     return bookingJpaRepository.findByIdAndHotelId(bookingId, hotelId).map(this::loadFullBooking);
   }
@@ -201,6 +273,15 @@ public class JpaBookingRepositoryAdapter implements BookingRepository {
     Map<UUID, List<BookingNightPriceJpaEntity>> nightlyByItemId =
         nights.stream().collect(Collectors.groupingBy(n -> n.getId().getBookingItemId()));
     return mapper.toDomain(entity, items, nightlyByItemId);
+  }
+
+  @Override
+  public List<UUID> findExpiredPendingBookingIds(Instant now, int limit) {
+    if (limit <= 0) {
+      return List.of();
+    }
+    return bookingJpaRepository.findExpiredBookingIdsByStatus(
+        BookingJpaEntity.DbStatus.PENDING_PAYMENT, now, PageRequest.of(0, limit));
   }
 
   @Override

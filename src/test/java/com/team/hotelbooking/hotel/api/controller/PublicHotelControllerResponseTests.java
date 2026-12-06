@@ -101,7 +101,8 @@ class PublicHotelControllerResponseTests {
                   (short) 4,
                   LocalTime.of(14, 0),
                   LocalTime.of(12, 30),
-                  List.of(new ListAmenitiesResult(POOL_ID, "SWIMMING_POOL", "Hồ bơi", "HOTEL"))));
+                  List.of(new ListAmenitiesResult(POOL_ID, "SWIMMING_POOL", "Hồ bơi", "HOTEL")),
+                  true));
 
       // When
       ResultActions response = mvc.perform(get(PATH));
@@ -113,8 +114,12 @@ class PublicHotelControllerResponseTests {
           .andExpect(header().doesNotExist("Cache-Control"))
           .andExpect(jsonPath("$.*", hasSize(2)))
           .andExpect(jsonPath("$.message").value("Lấy thông tin khách sạn thành công."))
-          // 11 field cũ + amenities; field mới chỉ thêm vào cuối, không đổi field cũ.
-          .andExpect(jsonPath("$.data.*", hasSize(12)))
+          // 11 field cũ + 4 field chính sách hủy + amenities + acceptingBookings.
+          .andExpect(jsonPath("$.data.*", hasSize(17)))
+          .andExpect(jsonPath("$.data.cancellationPolicy").value("FLEXIBLE"))
+          .andExpect(jsonPath("$.data.freeCancellationHours").value(24))
+          .andExpect(jsonPath("$.data.partialRefundHours").value(0))
+          .andExpect(jsonPath("$.data.partialRefundPercent").value(0))
           .andExpect(jsonPath("$.data.id").value(HOTEL_ID.toString()))
           .andExpect(jsonPath("$.data.cityId").value(CITY_ID.toString()))
           .andExpect(jsonPath("$.data.name").value("Khách sạn Biển Xanh"))

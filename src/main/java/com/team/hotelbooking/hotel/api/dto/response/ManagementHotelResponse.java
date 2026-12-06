@@ -23,10 +23,15 @@ public record ManagementHotelResponse(
     Short starRating,
     LocalTime checkInTime,
     LocalTime checkOutTime,
+    String cancellationPolicy,
+    int freeCancellationHours,
+    int partialRefundHours,
+    int partialRefundPercent,
     String status,
     Instant createdAt,
     Instant updatedAt,
-    long version) {
+    long version,
+    String accessLevel) {
 
   public static ManagementHotelResponse from(ManagementHotelResult result) {
     return new ManagementHotelResponse(
@@ -44,10 +49,15 @@ public record ManagementHotelResponse(
         result.starRating(),
         result.checkInTime(),
         result.checkOutTime(),
+        result.cancellationPolicy(),
+        result.freeCancellationHours(),
+        result.partialRefundHours(),
+        result.partialRefundPercent(),
         result.status(),
         result.createdAt(),
         result.updatedAt(),
-        result.version());
+        result.version(),
+        result.accessLevel());
   }
 
   public static PageResponse<ManagementHotelResponse> from(

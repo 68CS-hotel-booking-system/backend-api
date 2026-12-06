@@ -10,6 +10,7 @@ import com.team.hotelbooking.booking.application.result.BookingSummaryResult;
 import com.team.hotelbooking.booking.application.usecase.CreateBookingUseCase;
 import com.team.hotelbooking.booking.application.usecase.GetCustomerBookingDetailUseCase;
 import com.team.hotelbooking.booking.application.usecase.ListCustomerBookingsUseCase;
+import com.team.hotelbooking.booking.domain.model.Booking;
 import com.team.hotelbooking.shared.pagination.PageQuery;
 import com.team.hotelbooking.shared.pagination.PageResult;
 import com.team.hotelbooking.shared.web.ApiResponse;
@@ -52,6 +53,7 @@ public class BookingController {
       @Valid @RequestBody CreateBookingRequest request,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       Principal principal) {
+    Booking.validateIdempotencyKey(idempotencyKey);
     UUID customerId = UUID.fromString(principal.getName());
 
     BookingDetailResult result =

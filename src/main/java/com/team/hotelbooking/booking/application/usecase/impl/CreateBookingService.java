@@ -2,7 +2,6 @@ package com.team.hotelbooking.booking.application.usecase.impl;
 
 import com.team.hotelbooking.booking.application.command.CreateBookingCommand;
 import com.team.hotelbooking.booking.application.command.CreateBookingCommand.ContactInput;
-import com.team.hotelbooking.booking.application.port.BookingCreationRequestPort;
 import com.team.hotelbooking.booking.application.port.BookingIdentityPort;
 import com.team.hotelbooking.booking.application.port.BookingIdentityPort.AccountSnapshot;
 import com.team.hotelbooking.booking.application.port.BookingInventoryPort;
@@ -11,7 +10,6 @@ import com.team.hotelbooking.booking.application.port.BookingPricingPort.Calcula
 import com.team.hotelbooking.booking.application.port.BookingPricingPort.StayQuoteCriteria;
 import com.team.hotelbooking.booking.application.port.BookingPricingPort.StayQuoteItemCriteria;
 import com.team.hotelbooking.booking.application.result.BookingDetailResult;
-import com.team.hotelbooking.booking.application.service.VoucherApplicationService;
 import com.team.hotelbooking.booking.application.usecase.CreateBookingUseCase;
 import com.team.hotelbooking.booking.domain.exception.BookingErrorCode;
 import com.team.hotelbooking.booking.domain.exception.BookingException;
@@ -20,15 +18,18 @@ import com.team.hotelbooking.booking.domain.model.Booking.BookingItem;
 import com.team.hotelbooking.booking.domain.model.Booking.BookingNightPrice;
 import com.team.hotelbooking.booking.domain.model.Booking.ContactSnapshot;
 import com.team.hotelbooking.booking.domain.repository.BookingRepository;
-import com.team.hotelbooking.booking.domain.repository.VoucherRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class CreateBookingService implements CreateBookingUseCase {
@@ -36,27 +37,45 @@ public final class CreateBookingService implements CreateBookingUseCase {
   private static final DateTimeFormatter CODE_DATE_FORMAT =
       DateTimeFormatter.ofPattern("yyyyMMdd", Locale.ROOT);
 
+  private final com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers;
   private final BookingRepository bookings;
   private final BookingIdentityPort accounts;
   private final BookingPricingPort pricing;
   private final BookingInventoryPort inventory;
-  private final BookingCreationRequestPort requests;
-  private final VoucherRepository vouchers;
-  private final VoucherApplicationService voucherApplication;
   private final Clock clock;
   private final Duration holdTtl;
+  private final com.team.hotelbooking.booking.BookingCommissionCapture commissions;
 
   public CreateBookingService(
       BookingRepository bookings,
       BookingIdentityPort accounts,
       BookingPricingPort pricing,
       BookingInventoryPort inventory,
-      BookingCreationRequestPort requests,
-      VoucherRepository vouchers,
-      VoucherApplicationService voucherApplication,
       Clock clock,
-      Duration holdTtl) {
+      Duration holdTtl,
+      com.team.hotelbooking.booking.BookingCommissionCapture commissions) {
 
+    this(
+        bookings,
+        accounts,
+        pricing,
+        inventory,
+        clock,
+        holdTtl,
+        commissions,
+        com.team.hotelbooking.booking.application.port.BookingVoucherPort.NONE);
+  }
+
+  public CreateBookingService(
+      BookingRepository bookings,
+      BookingIdentityPort accounts,
+      BookingPricingPort pricing,
+      BookingInventoryPort inventory,
+      Clock clock,
+      Duration holdTtl,
+      com.team.hotelbooking.booking.BookingCommissionCapture commissions,
+      com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers) {
+    this.vouchers = vouchers;
     if (holdTtl == null || holdTtl.isZero() || holdTtl.isNegative()) {
       throw new IllegalArgumentException("Hold TTL must be positive.");
     }
@@ -65,48 +84,25 @@ public final class CreateBookingService implements CreateBookingUseCase {
     this.accounts = accounts;
     this.pricing = pricing;
     this.inventory = inventory;
-    this.requests = requests;
-    this.vouchers = vouchers;
-    this.voucherApplication = voucherApplication;
     this.clock = clock;
     this.holdTtl = holdTtl;
+    this.commissions = commissions;
   }
 
   @Override
   public BookingDetailResult execute(CreateBookingCommand command) {
-    if (command == null
-        || command.customerId() == null
-        || command.hotelId() == null
-        || command.items() == null
-        || command.items().isEmpty()) {
-      throw new BookingException(BookingErrorCode.VALIDATION_FAILED);
-    }
+    validateCommand(command);
+    String idempotencyKey = Booking.validateIdempotencyKey(command.idempotencyKey());
 
-    AccountSnapshot customer =
-        accounts
-            .findById(command.customerId())
-            .orElseThrow(() -> new BookingException(BookingErrorCode.ACCESS_DENIED));
-
-    if (!customer.active()) {
-      throw new BookingException(BookingErrorCode.ACCESS_DENIED);
-    }
-
-    if (!customer.emailVerified()) {
-      throw new BookingException(BookingErrorCode.EMAIL_NOT_VERIFIED);
-    }
-
+    AccountSnapshot customer = loadVerifiedCustomer(command.customerId());
     ContactSnapshot booker = resolveBooker(command.booker(), customer);
     ContactSnapshot guest = resolveGuest(command.guest(), booker);
 
-    UUID bookingId = UUID.randomUUID();
-    if (command.idempotencyKey() != null) {
-      if (!command.idempotencyKey().matches("[!-~]{1,100}")) {
-        throw new BookingException(
-            BookingErrorCode.VALIDATION_FAILED, "Khóa tạo đơn không hợp lệ.");
-      }
-      UUID claimedId = requests.claim(command, bookingId);
-      if (!bookingId.equals(claimedId)) {
-        return BookingDetailResult.from(bookings.findById(claimedId).orElseThrow());
+    if (idempotencyKey != null) {
+      Optional<BookingDetailResult> existing =
+          findIdempotentReplay(command, customer.id(), idempotencyKey, booker, guest);
+      if (existing.isPresent()) {
+        return existing.get();
       }
     }
 
@@ -126,24 +122,15 @@ public final class CreateBookingService implements CreateBookingUseCase {
                 command.checkOut(),
                 command.expectedCheckInTime(),
                 command.expectedCheckOutTime(),
-                quoteItems));
+                quoteItems,
+                command.voucherCode()));
 
-    VoucherApplicationService.Application applied =
-        command.voucherCode() == null
-            ? null
-            : voucherApplication.evaluate(
-                command.voucherCode(),
-                quote.hotelId(),
-                customer.id(),
-                quote.subtotalAmount(),
-                true);
-    long discount = applied == null ? quote.discountAmount() : applied.discount();
-    long total = applied == null ? quote.totalAmount() : quote.subtotalAmount() - discount;
-    if (command.quotedTotalAmount() != null && command.quotedTotalAmount() != total) {
+    if (command.quotedTotalAmount() != null && command.quotedTotalAmount() != quote.totalAmount()) {
       throw new BookingException(BookingErrorCode.PRICE_CHANGED);
     }
 
-    Instant now = applied == null ? clock.instant() : applied.evaluatedAt();
+    UUID bookingId = UUID.randomUUID();
+    Instant now = clock.instant();
     Instant expiresAt = now.plus(holdTtl);
     String bookingCode = generateBookingCode(bookingId, now);
 
@@ -175,6 +162,25 @@ public final class CreateBookingService implements CreateBookingUseCase {
                             .toList()))
             .toList();
 
+    Instant checkInAt =
+        quote
+            .checkIn()
+            .atTime(quote.standardCheckInTime())
+            .atZone(com.team.hotelbooking.shared.time.BusinessTime.ZONE)
+            .toInstant();
+    String policyType =
+        quote.cancellationPolicy() == null ? "FLEXIBLE" : quote.cancellationPolicy();
+    Instant freeCancellationUntil =
+        ("FLEXIBLE".equals(policyType) || "MODERATE".equals(policyType))
+                && quote.freeCancellationHours() > 0
+            ? checkInAt.minus(quote.freeCancellationHours(), ChronoUnit.HOURS)
+            : null;
+    Instant partialRefundUntil =
+        "MODERATE".equals(policyType) && quote.partialRefundHours() > 0
+            ? checkInAt.minus(quote.partialRefundHours(), ChronoUnit.HOURS)
+            : null;
+    int partialRefundPercent = "MODERATE".equals(policyType) ? quote.partialRefundPercent() : 0;
+
     Booking booking =
         Booking.createPendingPayment(
             bookingId,
@@ -200,19 +206,172 @@ public final class CreateBookingService implements CreateBookingUseCase {
             quote.extraGuestSurchargeAmount(),
             quote.surchargeAmount(),
             quote.subtotalAmount(),
-            discount,
-            total,
+            quote.discountAmount(),
+            quote.totalAmount(),
             expiresAt,
             now,
-            domainItems);
+            domainItems,
+            idempotencyKey,
+            policyType,
+            freeCancellationUntil,
+            partialRefundUntil,
+            partialRefundPercent);
 
     Booking saved = bookings.add(booking);
+    vouchers.reserve(
+        saved.hotelId(),
+        command.voucherCode(),
+        saved.id(),
+        quote.roomSubtotalAmount(),
+        quote.discountAmount(),
+        expiresAt);
+    try {
+      commissions.capture(
+          saved.id(),
+          saved.hotelId(),
+          quote.roomSubtotalAmount(),
+          quote.discountAmount(),
+          quote.totalAmount(),
+          now);
+    } catch (
+        com.team.hotelbooking.booking.BookingCommissionCapture.ContractUnavailableException error) {
+      throw new BookingException(BookingErrorCode.CONTRACT_NOT_EFFECTIVE);
+    }
     // Giữ phòng liên tục trong cùng transaction; hết phòng phải rollback cả đơn và giá chốt.
     inventory.hold(saved);
-    if (applied != null) {
-      vouchers.record(saved, applied.voucher());
-    }
     return BookingDetailResult.from(saved);
+  }
+
+  public Optional<BookingDetailResult> resolveIdempotentReplay(CreateBookingCommand command) {
+    validateCommand(command);
+    String idempotencyKey = Booking.validateIdempotencyKey(command.idempotencyKey());
+    if (idempotencyKey == null) {
+      return Optional.empty();
+    }
+    AccountSnapshot customer = loadVerifiedCustomer(command.customerId());
+    ContactSnapshot booker = resolveBooker(command.booker(), customer);
+    ContactSnapshot guest = resolveGuest(command.guest(), booker);
+    return findIdempotentReplay(command, customer.id(), idempotencyKey, booker, guest);
+  }
+
+  private void validateCommand(CreateBookingCommand command) {
+    if (command == null
+        || command.customerId() == null
+        || command.hotelId() == null
+        || command.items() == null
+        || command.items().isEmpty()
+        || command.items().stream().anyMatch(i -> i == null || i.roomTypeId() == null)) {
+      throw new BookingException(BookingErrorCode.VALIDATION_FAILED);
+    }
+  }
+
+  private AccountSnapshot loadVerifiedCustomer(UUID customerId) {
+    AccountSnapshot customer =
+        accounts
+            .findById(customerId)
+            .orElseThrow(() -> new BookingException(BookingErrorCode.ACCESS_DENIED));
+
+    if (!customer.active()) {
+      throw new BookingException(BookingErrorCode.ACCESS_DENIED);
+    }
+
+    if (customer.roles().contains("ADMIN")) {
+      throw new BookingException(BookingErrorCode.ADMIN_BOOKING_FORBIDDEN);
+    }
+
+    if (!customer.emailVerified()) {
+      throw new BookingException(BookingErrorCode.EMAIL_NOT_VERIFIED);
+    }
+    return customer;
+  }
+
+  private Optional<BookingDetailResult> findIdempotentReplay(
+      CreateBookingCommand command,
+      UUID customerId,
+      String idempotencyKey,
+      ContactSnapshot booker,
+      ContactSnapshot guest) {
+    Optional<Booking> existingOpt =
+        bookings.findByCustomerIdAndIdempotencyKey(customerId, idempotencyKey);
+    if (existingOpt.isEmpty()) {
+      return Optional.empty();
+    }
+    Booking existing = existingOpt.get();
+    String requestedCode =
+        command.voucherCode() == null || command.voucherCode().isBlank()
+            ? null
+            : command.voucherCode().trim().toUpperCase(Locale.ROOT);
+    if (!Objects.equals(requestedCode, vouchers.bookingCode(existing.id()))
+        || !matchesIntent(command, booker, guest, existing)) {
+      throw new BookingException(BookingErrorCode.IDEMPOTENCY_CONFLICT);
+    }
+    return Optional.of(BookingDetailResult.from(existing));
+  }
+
+  private static boolean matchesIntent(
+      CreateBookingCommand command,
+      ContactSnapshot booker,
+      ContactSnapshot guest,
+      Booking existing) {
+    if (!Objects.equals(command.hotelId(), existing.hotelId())
+        || !Objects.equals(command.checkIn(), existing.checkIn())
+        || !Objects.equals(command.checkOut(), existing.checkOut())) {
+      return false;
+    }
+
+    LocalTime expectedCheckIn =
+        command.expectedCheckInTime() != null
+            ? command.expectedCheckInTime()
+            : existing.standardCheckInTime();
+    LocalTime expectedCheckOut =
+        command.expectedCheckOutTime() != null
+            ? command.expectedCheckOutTime()
+            : existing.standardCheckOutTime();
+    if (!Objects.equals(expectedCheckIn, existing.expectedCheckInTime())
+        || !Objects.equals(expectedCheckOut, existing.expectedCheckOutTime())) {
+      return false;
+    }
+
+    if (!Objects.equals(booker, existing.booker()) || !Objects.equals(guest, existing.guest())) {
+      return false;
+    }
+
+    if (command.quotedTotalAmount() != null
+        && command.quotedTotalAmount() != existing.totalAmount()) {
+      return false;
+    }
+
+    List<ItemIntent> requestedItems =
+        command.items().stream()
+            .map(i -> new ItemIntent(i.roomTypeId(), i.quantity(), i.adults(), i.children()))
+            .sorted()
+            .toList();
+    List<ItemIntent> storedItems =
+        existing.items().stream()
+            .map(i -> new ItemIntent(i.roomTypeId(), i.quantity(), i.adults(), i.children()))
+            .sorted()
+            .toList();
+    return requestedItems.equals(storedItems);
+  }
+
+  private record ItemIntent(UUID roomTypeId, int quantity, int adults, int children)
+      implements Comparable<ItemIntent> {
+    @Override
+    public int compareTo(ItemIntent other) {
+      int cmp = this.roomTypeId.compareTo(other.roomTypeId);
+      if (cmp != 0) {
+        return cmp;
+      }
+      cmp = Integer.compare(this.quantity, other.quantity);
+      if (cmp != 0) {
+        return cmp;
+      }
+      cmp = Integer.compare(this.adults, other.adults);
+      if (cmp != 0) {
+        return cmp;
+      }
+      return Integer.compare(this.children, other.children);
+    }
   }
 
   private static ContactSnapshot resolveBooker(ContactInput input, AccountSnapshot customer) {

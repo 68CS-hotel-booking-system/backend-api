@@ -1,154 +1,199 @@
 package com.team.hotelbooking.booking.application.usecase.impl;
 
-import com.team.hotelbooking.booking.BookingCancellationPaymentGateway;
-import com.team.hotelbooking.booking.BookingCancellationPaymentGateway.CancellationSettlement;
-import com.team.hotelbooking.booking.BookingCancellationPaymentGateway.CapturedPayment;
-import com.team.hotelbooking.booking.BookingCancellationPaymentGateway.RefundStatus;
+import com.team.hotelbooking.booking.BookingCancellationPaymentPolicy;
+import com.team.hotelbooking.booking.application.command.CancelBookingCommand;
+import com.team.hotelbooking.booking.application.port.BookingIdentityPort;
 import com.team.hotelbooking.booking.application.port.BookingInventoryPort;
-import com.team.hotelbooking.booking.application.result.BookingDetailResult;
 import com.team.hotelbooking.booking.application.result.CancelBookingResult;
 import com.team.hotelbooking.booking.application.usecase.CancelBookingUseCase;
 import com.team.hotelbooking.booking.domain.exception.BookingErrorCode;
 import com.team.hotelbooking.booking.domain.exception.BookingException;
 import com.team.hotelbooking.booking.domain.model.Booking;
-import com.team.hotelbooking.booking.domain.model.Booking.Status;
-import com.team.hotelbooking.booking.domain.model.CancellationAmounts;
 import com.team.hotelbooking.booking.domain.repository.BookingRepository;
-import com.team.hotelbooking.booking.domain.repository.VoucherRepository;
 import java.time.Clock;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.UUID;
 
-public final class CancelBookingService implements CancelBookingUseCase {
-
-  private static final CancellationSettlement NO_SETTLEMENT =
-      new CancellationSettlement(0, 0, 0, RefundStatus.NOT_REQUIRED);
-
+public class CancelBookingService
+    implements CancelBookingUseCase,
+        com.team.hotelbooking.booking.application.usecase.GetCancellationQuoteUseCase {
   private final BookingRepository bookings;
+  private final BookingIdentityPort accounts;
   private final BookingInventoryPort inventory;
-  private final VoucherRepository vouchers;
-  private final BookingCancellationPaymentGateway payments;
+  private final BookingCancellationPaymentPolicy payments;
   private final Clock clock;
 
   public CancelBookingService(
       BookingRepository bookings,
+      BookingIdentityPort accounts,
       BookingInventoryPort inventory,
-      VoucherRepository vouchers,
-      BookingCancellationPaymentGateway payments,
+      BookingCancellationPaymentPolicy payments,
       Clock clock) {
     this.bookings = bookings;
+    this.accounts = accounts;
     this.inventory = inventory;
-    this.vouchers = vouchers;
     this.payments = payments;
     this.clock = clock;
   }
 
+  private Booking owned(CancelBookingCommand command, boolean lock) {
+    if (command == null || command.customerId() == null || command.bookingId() == null)
+      throw new BookingException(BookingErrorCode.VALIDATION_FAILED);
+    if (!accounts
+        .findById(command.customerId())
+        .map(BookingIdentityPort.AccountSnapshot::active)
+        .orElse(false)) throw new BookingException(BookingErrorCode.ACCESS_DENIED);
+    return (lock ? bookings.lockById(command.bookingId()) : bookings.findById(command.bookingId()))
+        .filter(value -> value.customerId().equals(command.customerId()))
+        .orElseThrow(() -> new BookingException(BookingErrorCode.BOOKING_NOT_FOUND));
+  }
+
+  private java.time.Instant cutoff(Booking booking) {
+    java.time.LocalTime checkInTime =
+        booking.standardCheckInTime() != null
+            ? booking.standardCheckInTime()
+            : booking.expectedCheckInTime();
+    return booking
+        .checkIn()
+        .atTime(checkInTime)
+        .atZone(com.team.hotelbooking.shared.time.BusinessTime.ZONE)
+        .toInstant();
+  }
+
+  private static int resolveRefundPercent(Booking booking, java.time.Instant now) {
+    if (booking.freeCancellationUntil() != null && now.isBefore(booking.freeCancellationUntil())) {
+      return 100;
+    }
+    if (booking.partialRefundUntil() != null && now.isBefore(booking.partialRefundUntil())) {
+      return booking.partialRefundPercent();
+    }
+    return 0;
+  }
+
+  public com.team.hotelbooking.booking.application.result.CancellationQuoteResult quote(
+      CancelBookingCommand command) {
+    var booking = owned(command, false);
+    var now = clock.instant();
+    var checkInCutoff = cutoff(booking);
+    long paidAmount =
+        booking.status() == Booking.Status.CONFIRMED ? payments.paidAmount(booking.id()) : 0;
+    boolean pendingPaymentBlocked =
+        booking.status() == Booking.Status.PENDING_PAYMENT
+            && payments.hasPaymentRisk(booking.id(), now);
+    boolean allowed =
+        booking.status() == Booking.Status.CONFIRMED
+            ? now.isBefore(checkInCutoff) && paidAmount > 0
+            : booking.status() == Booking.Status.PENDING_PAYMENT && !pendingPaymentBlocked;
+    int refundPercent = 0;
+    long refundAmount = 0L;
+    long cancellationFeeAmount = 0L;
+    if (booking.status() == Booking.Status.CONFIRMED && allowed) {
+      refundPercent = resolveRefundPercent(booking, now);
+      refundAmount = Math.floorDiv(Math.multiplyExact(paidAmount, refundPercent), 100);
+      cancellationFeeAmount = Math.subtractExact(paidAmount, refundAmount);
+    }
+    String message;
+    if (!allowed) {
+      message =
+          booking.status() == Booking.Status.CONFIRMED
+              ? "Chỉ được hủy đơn đã thanh toán trước giờ nhận phòng tiêu chuẩn và khi đã ghi nhận tiền thanh toán."
+              : pendingPaymentBlocked
+                  ? "Đơn đã ghi nhận thanh toán thành công, vui lòng tải lại trang để kiểm tra trạng thái mới nhất."
+                  : "Trạng thái đơn hoặc giao dịch thanh toán không cho phép hủy.";
+    } else if (booking.status() == Booking.Status.PENDING_PAYMENT) {
+      message = "Hủy đơn chưa thanh toán, không mất phí.";
+    } else if (refundPercent == 100) {
+      message = "Hủy trong thời hạn miễn phí: hoàn 100% số tiền đã thu về VNPay ban đầu.";
+    } else if (refundPercent > 0) {
+      message =
+          "Hủy trong thời hạn hoàn một phần: hoàn "
+              + refundPercent
+              + "% số tiền đã thu về VNPay ban đầu; giữ lại phí hủy "
+              + (100 - refundPercent)
+              + "%.";
+    } else {
+      message =
+          "Đơn đã qua mốc hoàn tiền (hoặc thuộc gói Không hoàn tiền). Nếu hủy lúc này, hệ thống sẽ hoàn 0 ₫ và giữ toàn bộ số tiền đã thanh toán.";
+    }
+    return new com.team.hotelbooking.booking.application.result.CancellationQuoteResult(
+        allowed,
+        message,
+        booking.version(),
+        refundAmount,
+        booking.currency(),
+        checkInCutoff,
+        booking.cancellationPolicySnapshot(),
+        refundPercent,
+        cancellationFeeAmount,
+        booking.freeCancellationUntil(),
+        booking.partialRefundUntil(),
+        refundAmount > 0 ? "VNPAY_ORIGINAL" : null);
+  }
+
   @Override
-  public CancelBookingResult execute(UUID customerId, UUID bookingId) {
-    Booking booking =
-        bookings
-            .lockById(bookingId)
-            .filter(found -> found.customerId().equals(customerId))
-            .orElseThrow(() -> new BookingException(BookingErrorCode.BOOKING_NOT_FOUND));
-    if (booking.status() == Status.CANCELLED) {
-      return cancelledResult(booking);
+  public CancelBookingResult execute(CancelBookingCommand command) {
+    var booking = owned(command, true);
+    var now = clock.instant();
+    if (command.reason() != null && command.reason().length() > 1000)
+      throw new BookingException(BookingErrorCode.VALIDATION_FAILED);
+    if (booking.status() == Booking.Status.CONFIRMED) {
+      long amount = payments.paidAmount(booking.id());
+      if (!now.isBefore(cutoff(booking)) || amount <= 0)
+        throw new BookingException(BookingErrorCode.BOOKING_NOT_CANCELLABLE);
+      int refundPercent = resolveRefundPercent(booking, now);
+      long refundAmount = Math.floorDiv(Math.multiplyExact(amount, refundPercent), 100);
+      long feeAmount = Math.subtractExact(amount, refundAmount);
+      if (command.expectedVersion() == null
+          || command.expectedVersion() != booking.version()
+          || command.expectedRefundAmount() == null
+          || command.expectedRefundAmount() != refundAmount)
+        throw new BookingException(
+            BookingErrorCode.BOOKING_NOT_CANCELLABLE,
+            "Thông tin hủy đơn đã thay đổi. Vui lòng tải lại và xác nhận số tiền hoàn.");
+      var refund =
+          refundAmount > 0
+              ? payments.registerPaidCancellation(
+                  booking.id(),
+                  refundAmount,
+                  command.reason() == null ? null : command.reason().trim(),
+                  now)
+              : new BookingCancellationPaymentPolicy.RefundSummary(0, "NOT_REQUIRED");
+      inventory.release(booking, false);
+      bookings.cancelConfirmed(
+          booking.id(), now, command.customerId(), command.reason(), feeAmount, refund.amount());
+      return new CancelBookingResult(
+          "CANCELLED", booking.currency(), feeAmount, refund.amount(), refund.status());
     }
-    if (booking.status() == Status.EXPIRED) {
-      return result(booking, NO_SETTLEMENT);
-    }
-    if (booking.status() == Status.CONFIRMED) {
-      return cancelConfirmed(booking, customerId, "Khách hủy đơn.", false);
-    }
-    if (booking.status() != Status.PENDING_PAYMENT) {
+    if (booking.status() != Booking.Status.PENDING_PAYMENT
+        && booking.status() != Booking.Status.CANCELLED
+        && booking.status() != Booking.Status.EXPIRED)
       throw new BookingException(BookingErrorCode.BOOKING_NOT_CANCELLABLE);
+    if (booking.status() == Booking.Status.CANCELLED
+        || booking.status() == Booking.Status.EXPIRED) {
+      var refund = payments.refundSummary(booking.id());
+      if (refund != null && refund.amount() > 0)
+        return new CancelBookingResult(
+            booking.status().name(),
+            booking.currency(),
+            booking.cancellationFeeAmount(),
+            refund.amount(),
+            refund.status());
+      if (booking.cancellationFeeAmount() > 0)
+        return new CancelBookingResult(
+            booking.status().name(),
+            booking.currency(),
+            booking.cancellationFeeAmount(),
+            0L,
+            "NOT_REQUIRED");
     }
-    Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-    close(bookingId, customerId, now, hasExpired(booking, now));
-    return result(bookings.findById(bookingId).orElseThrow(), NO_SETTLEMENT);
-  }
-
-  public CancelBookingResult cancelByHotel(
-      UUID hotelId, UUID bookingId, UUID actorId, String reason) {
-    if (reason == null || reason.isBlank() || reason.length() > 255) {
-      throw new BookingException(
-          BookingErrorCode.VALIDATION_FAILED, "Lý do hủy phải có từ 1 đến 255 ký tự.");
-    }
-    Booking booking =
-        bookings
-            .lockById(bookingId)
-            .filter(found -> found.hotelId().equals(hotelId))
-            .orElseThrow(() -> new BookingException(BookingErrorCode.BOOKING_NOT_FOUND));
-    if (booking.status() == Status.CANCELLED) {
-      return cancelledResult(booking);
-    }
-    if (booking.status() != Status.CONFIRMED) {
-      throw new BookingException(
-          BookingErrorCode.BOOKING_NOT_CANCELLABLE,
-          "Khách sạn chỉ có thể hủy đơn đã xác nhận và chưa nhận phòng.");
-    }
-    return cancelConfirmed(booking, actorId, reason.strip(), true);
-  }
-
-  private CancelBookingResult cancelConfirmed(
-      Booking booking, UUID actorId, String reason, boolean cancelledByHotel) {
-    CapturedPayment captured =
-        payments
-            .findCapturedPayment(booking.id())
-            .filter(
-                payment ->
-                    payment.amount() == booking.totalAmount()
-                        && booking.currency().equals(payment.currency()))
-            .orElseThrow(
-                () -> new BookingException(BookingErrorCode.CANCELLATION_PAYMENT_UNVERIFIED));
-    Instant now = clock.instant();
-    var amounts =
-        CancellationAmounts.calculate(
-            booking, now, cancelledByHotel, captured.amount(), captured.commissionRate());
-    Instant recordedAt = now.truncatedTo(ChronoUnit.MICROS);
-    var settlement =
-        new CancellationSettlement(
-            amounts.fee(),
-            amounts.refund(),
-            amounts.commission(),
-            amounts.refund() > 0 ? RefundStatus.PENDING : RefundStatus.NOT_REQUIRED);
-    payments.recordSettlement(booking.id(), settlement, recordedAt);
-    bookings.cancelConfirmed(booking.id(), actorId, reason, cancelledByHotel, recordedAt);
-    inventory.releaseConfirmed(booking.id(), actorId, recordedAt);
-    return result(bookings.findById(booking.id()).orElseThrow(), settlement);
-  }
-
-  private CancelBookingResult cancelledResult(Booking booking) {
-    return result(booking, payments.findSettlement(booking.id()).orElse(NO_SETTLEMENT));
-  }
-
-  private static CancelBookingResult result(Booking booking, CancellationSettlement settlement) {
-    return new CancelBookingResult(
-        BookingDetailResult.from(booking),
-        settlement.cancellationFeeAmount(),
-        settlement.refundAmount(),
-        settlement.refundStatus().name());
-  }
-
-  public void expire(UUID bookingId) {
-    bookings
-        .lockById(bookingId)
-        .ifPresent(
-            booking -> {
-              Instant now = clock.instant();
-              if (booking.status() == Status.PENDING_PAYMENT && hasExpired(booking, now)) {
-                close(bookingId, null, now, true);
-              }
-            });
-  }
-
-  private static boolean hasExpired(Booking booking, Instant now) {
-    return booking.expiresAt() != null && !booking.expiresAt().isAfter(now);
-  }
-
-  private void close(UUID bookingId, UUID actorId, Instant now, boolean expired) {
-    bookings.closePending(bookingId, expired ? Status.EXPIRED : Status.CANCELLED, actorId, now);
-    inventory.release(bookingId, expired);
-    vouchers.release(bookingId, now);
+    if (payments.hasPaymentRisk(booking.id(), now))
+      throw new BookingException(BookingErrorCode.BOOKING_PAYMENT_IN_PROGRESS);
+    if (booking.status() == Booking.Status.CANCELLED || booking.status() == Booking.Status.EXPIRED)
+      return new CancelBookingResult(booking.status().name(), booking.currency());
+    var target =
+        booking.expiresAt() != null && !booking.expiresAt().isAfter(now)
+            ? Booking.Status.EXPIRED
+            : Booking.Status.CANCELLED;
+    inventory.release(booking, target == Booking.Status.EXPIRED);
+    bookings.cancelPending(booking.id(), target, now, command.customerId());
+    return new CancelBookingResult(target.name(), booking.currency());
   }
 }

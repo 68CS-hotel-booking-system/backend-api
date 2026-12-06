@@ -38,7 +38,13 @@ public record BookingDetailResponse(
     Instant createdAt,
     Instant updatedAt,
     List<BookingItemResponse> items,
-    PaymentHandoffResponse paymentHandoff) {
+    PaymentHandoffResponse paymentHandoff,
+    String cancellationPolicy,
+    Instant freeCancellationUntil,
+    Instant partialRefundUntil,
+    int partialRefundPercent,
+    long cancellationFeeAmount,
+    long refundAmount) {
 
   public record ContactResponse(String fullName, String email, String phone) {
     public static ContactResponse from(BookingDetailResult.ContactResult contact) {
@@ -150,6 +156,12 @@ public record BookingDetailResponse(
         result.createdAt(),
         result.updatedAt(),
         result.items().stream().map(BookingItemResponse::from).toList(),
-        PaymentHandoffResponse.from(result.paymentHandoff()));
+        PaymentHandoffResponse.from(result.paymentHandoff()),
+        result.cancellationPolicy(),
+        result.freeCancellationUntil(),
+        result.partialRefundUntil(),
+        result.partialRefundPercent(),
+        result.cancellationFeeAmount(),
+        result.refundAmount());
   }
 }

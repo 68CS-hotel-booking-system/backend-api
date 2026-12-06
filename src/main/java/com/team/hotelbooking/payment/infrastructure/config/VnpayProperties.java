@@ -4,11 +4,29 @@ import java.net.URI;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 @ConfigurationProperties("payment.vnpay")
 public record VnpayProperties(
-    boolean enabled, String tmnCode, String hashSecret, String paymentUrl, String returnUrl) {
+    boolean enabled,
+    String tmnCode,
+    String hashSecret,
+    String paymentUrl,
+    String returnUrl,
+    String apiUrl) {
+  public static final String DEFAULT_API_URL =
+      "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction";
+
+  public VnpayProperties(
+      boolean enabled, String tmnCode, String hashSecret, String paymentUrl, String returnUrl) {
+    this(enabled, tmnCode, hashSecret, paymentUrl, returnUrl, DEFAULT_API_URL);
+  }
+
+  @ConstructorBinding
   public VnpayProperties {
+    if (apiUrl == null || apiUrl.isBlank()) {
+      apiUrl = DEFAULT_API_URL;
+    }
     if (enabled) {
       if (tmnCode == null || tmnCode.isBlank() || hashSecret == null || hashSecret.isBlank()) {
         throw new IllegalArgumentException("VNPAY đã bật nhưng thiếu TmnCode hoặc HashSecret.");
@@ -21,6 +39,15 @@ public record VnpayProperties(
           || pay.getQuery() != null
           || pay.getFragment() != null) {
         throw new IllegalArgumentException("VNPAY_PAYMENT_URL không hợp lệ.");
+      }
+      URI api = URI.create(Objects.requireNonNullElse(apiUrl, ""));
+      if (!"https".equals(api.getScheme())
+          || api.getHost() == null
+          || !Set.of("sandbox.vnpayment.vn", "pay.vnpay.vn").contains(api.getHost())
+          || api.getUserInfo() != null
+          || api.getQuery() != null
+          || api.getFragment() != null) {
+        throw new IllegalArgumentException("VNPAY_API_URL không hợp lệ.");
       }
       URI back = URI.create(Objects.requireNonNullElse(returnUrl, ""));
       boolean local =

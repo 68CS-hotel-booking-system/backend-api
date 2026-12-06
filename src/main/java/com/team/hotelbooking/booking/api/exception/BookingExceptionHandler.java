@@ -23,22 +23,17 @@ public class BookingExceptionHandler {
   public ResponseEntity<ProblemDetail> handle(BookingException exception, WebRequest request) {
     HttpStatus status =
         switch (exception.code()) {
-          case VALIDATION_FAILED,
-              INVALID_DATE_RANGE,
-              MAX_STAY_EXCEEDED,
-              INVALID_OCCUPANCY,
-              VOUCHER_INVALID ->
+          case VALIDATION_FAILED, INVALID_DATE_RANGE, MAX_STAY_EXCEEDED, INVALID_OCCUPANCY ->
               HttpStatus.BAD_REQUEST;
-          case ACCESS_DENIED, EMAIL_NOT_VERIFIED -> HttpStatus.FORBIDDEN;
-          case HOTEL_NOT_FOUND, ROOM_TYPE_NOT_FOUND, BOOKING_NOT_FOUND, VOUCHER_NOT_FOUND ->
-              HttpStatus.NOT_FOUND;
-          case RATE_NOT_AVAILABLE,
+          case ACCESS_DENIED, EMAIL_NOT_VERIFIED, ADMIN_BOOKING_FORBIDDEN -> HttpStatus.FORBIDDEN;
+          case HOTEL_NOT_FOUND, ROOM_TYPE_NOT_FOUND, BOOKING_NOT_FOUND -> HttpStatus.NOT_FOUND;
+          case VOUCHER_UNAVAILABLE,
+              RATE_NOT_AVAILABLE,
               PRICE_CHANGED,
+              IDEMPOTENCY_CONFLICT,
+              CONTRACT_NOT_EFFECTIVE,
               BOOKING_NOT_CANCELLABLE,
-              CANCELLATION_PAYMENT_UNVERIFIED,
-              BOOKING_REQUEST_CONFLICT,
-              VOUCHER_LIMIT_REACHED,
-              VOUCHER_CODE_EXISTS ->
+              BOOKING_PAYMENT_IN_PROGRESS ->
               HttpStatus.CONFLICT;
         };
 

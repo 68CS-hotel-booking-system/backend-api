@@ -13,17 +13,25 @@ import java.util.UUID;
 
 public class BookingCheckoutDirectoryAdapter implements BookingCheckoutDirectory {
 
+  private com.team.hotelbooking.pricing.VoucherDirectory vouchers;
+  private java.time.Clock clock;
   private final BookingRepository bookings;
   private final BookingInventoryPort inventory;
-  private final BookingEmailNotifications emails;
+
+  public BookingCheckoutDirectoryAdapter(
+      BookingRepository bookings, BookingInventoryPort inventory) {
+    this.bookings = bookings;
+    this.inventory = inventory;
+  }
 
   public BookingCheckoutDirectoryAdapter(
       BookingRepository bookings,
       BookingInventoryPort inventory,
-      BookingEmailNotifications emails) {
-    this.bookings = bookings;
-    this.inventory = inventory;
-    this.emails = emails;
+      com.team.hotelbooking.pricing.VoucherDirectory vouchers,
+      java.time.Clock clock) {
+    this(bookings, inventory);
+    this.vouchers = vouchers;
+    this.clock = clock;
   }
 
   @Override
@@ -34,6 +42,10 @@ public class BookingCheckoutDirectoryAdapter implements BookingCheckoutDirectory
   @Override
   public boolean confirmPayment(UUID bookingId, Instant now) {
     var booking = bookings.lockById(bookingId);
+    if (vouchers != null) {
+      vouchers.lockForPayment(bookingId);
+      now = clock.instant();
+    }
     if (booking.isEmpty()
         || booking.get().status() != Booking.Status.PENDING_PAYMENT
         || booking.get().expiresAt() == null
@@ -42,16 +54,8 @@ public class BookingCheckoutDirectoryAdapter implements BookingCheckoutDirectory
     if (!bookings.confirmPayment(bookingId, now)) {
       throw new IllegalStateException("Không thể xác nhận đơn đã khóa.");
     }
-    emails.enqueueConfirmation(booking.get(), now);
+    if (vouchers != null) vouchers.consume(bookingId);
     return true;
-  }
-
-  @Override
-  public boolean lockForStayOperation(UUID bookingId) {
-    return bookings
-        .lockById(bookingId)
-        .map(booking -> booking.status() != Booking.Status.CANCELLED)
-        .orElse(true);
   }
 
   @Override
