@@ -17,10 +17,14 @@ import com.team.hotelbooking.identity.domain.model.RefreshToken;
 import com.team.hotelbooking.identity.domain.model.User;
 import com.team.hotelbooking.identity.domain.repository.RefreshTokenRepository;
 import com.team.hotelbooking.identity.domain.repository.UserRepository;
+import com.team.hotelbooking.identity.infrastructure.security.SlidingWindowLoginAttemptThrottle;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -149,5 +153,98 @@ class LoginServiceTests {
         .isInstanceOfSatisfying(
             IdentityException.class, error -> assertThat(error.code()).isEqualTo(expected));
     verifyNoInteractions(accessTokens, opaqueTokens, refreshTokens);
+  }
+
+  @ParameterizedTest(name = "Email tồn tại = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "NFR-003: Cho phép tối đa 10 lần sai/60s theo cặp IP+email, lần 11 trả RATE_LIMIT_EXCEEDED và tự phục hồi khi hết cửa sổ")
+  void shouldThrottleAfterTenFailedAttemptsAndRecoverAfterWindow(boolean emailExists) {
+    // Given
+    AtomicReference<Instant> currentTime = new AtomicReference<>(NOW);
+    Clock mutableClock =
+        new Clock() {
+          @Override
+          public ZoneId getZone() {
+            return ZoneOffset.UTC;
+          }
+
+          @Override
+          public Clock withZone(ZoneId zone) {
+            return this;
+          }
+
+          @Override
+          public Instant instant() {
+            return currentTime.get();
+          }
+        };
+    var throttle = new SlidingWindowLoginAttemptThrottle(mutableClock, 10, Duration.ofSeconds(60));
+    var issuer =
+        new LoginSessionIssuer(
+            accessTokens, opaqueTokens, refreshTokens, mutableClock, Duration.ofDays(7));
+    var throttledService =
+        new LoginService(users, passwords, issuer, "dummy-password-hash", throttle);
+
+    User user = IdentityTestFixtures.activeUser();
+    given(users.findByEmail(user.email()))
+        .willReturn(emailExists ? Optional.of(user) : Optional.empty());
+    String hash = emailExists ? user.passwordHash() : "dummy-password-hash";
+    given(passwords.matches("wrong-password", hash)).willReturn(false);
+
+    // 10 lần sai trong cửa sổ 60s (gồm biến thể hoa/thường và khoảng trắng) -> INVALID_CREDENTIALS
+    for (int i = 0; i < 10; i++) {
+      String emailVariant = i % 2 == 0 ? user.email() : "  " + user.email().toUpperCase() + "  ";
+      assertThatThrownBy(
+              () ->
+                  throttledService.execute(
+                      new LoginCommand(emailVariant, "wrong-password", false, "203.0.113.10")))
+          .isInstanceOfSatisfying(
+              IdentityException.class,
+              error -> assertThat(error.code()).isEqualTo(IdentityErrorCode.INVALID_CREDENTIALS));
+      currentTime.set(currentTime.get().plusSeconds(1));
+    }
+
+    // Lần thứ 11 trong cửa sổ 60s -> RATE_LIMIT_EXCEEDED (429)
+    assertThatThrownBy(
+            () ->
+                throttledService.execute(
+                    new LoginCommand(user.email(), "wrong-password", false, "203.0.113.10")))
+        .isInstanceOfSatisfying(
+            IdentityException.class,
+            error -> assertThat(error.code()).isEqualTo(IdentityErrorCode.RATE_LIMIT_EXCEEDED));
+
+    // Cặp IP khác vẫn thử được bình thường
+    assertThatThrownBy(
+            () ->
+                throttledService.execute(
+                    new LoginCommand(user.email(), "wrong-password", false, "203.0.113.11")))
+        .isInstanceOfSatisfying(
+            IdentityException.class,
+            error -> assertThat(error.code()).isEqualTo(IdentityErrorCode.INVALID_CREDENTIALS));
+
+    // Tiến đồng hồ qua cửa sổ 60s -> phục hồi, không khóa vĩnh viễn
+    currentTime.set(NOW.plusSeconds(61));
+    if (emailExists) {
+      given(passwords.matches(PASSWORD, user.passwordHash())).willReturn(true);
+      given(users.findByIdForUpdate(user.id())).willReturn(Optional.of(user));
+      given(accessTokens.issue(user, currentTime.get()))
+          .willReturn(
+              new AccessTokens.IssuedToken("access-token", currentTime.get().plusSeconds(900)));
+      given(opaqueTokens.generate())
+          .willReturn(new OpaqueTokens.IssuedToken("raw-refresh", "refresh-hash"));
+
+      var recovered =
+          throttledService.execute(new LoginCommand(user.email(), PASSWORD, false, "203.0.113.10"));
+      assertThat(recovered.accessToken()).isEqualTo("access-token");
+    } else {
+      assertThatThrownBy(
+              () ->
+                  throttledService.execute(
+                      new LoginCommand(user.email(), "wrong-password", false, "203.0.113.10")))
+          .isInstanceOfSatisfying(
+              IdentityException.class,
+              error -> assertThat(error.code()).isEqualTo(IdentityErrorCode.INVALID_CREDENTIALS));
+    }
   }
 }

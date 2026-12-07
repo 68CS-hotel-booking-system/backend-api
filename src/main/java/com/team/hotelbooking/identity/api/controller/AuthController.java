@@ -101,7 +101,10 @@ public class AuthController {
     LoginResult result =
         loginUseCase.execute(
             new LoginCommand(
-                request.email(), request.password(), Boolean.TRUE.equals(request.rememberMe())));
+                request.email(),
+                request.password(),
+                Boolean.TRUE.equals(request.rememberMe()),
+                servletRequest.getRemoteAddr()));
 
     authCookieManager.addAuthCookies(
         servletResponse,

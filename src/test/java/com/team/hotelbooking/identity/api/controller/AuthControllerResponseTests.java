@@ -184,7 +184,7 @@ class AuthControllerResponseTests {
     void shouldReturnAccessTokenAndCookieSessionWhenLoginSucceeds(boolean rememberMe)
         throws Exception {
       // Given
-      given(login.execute(new LoginCommand(EMAIL, PASSWORD, rememberMe)))
+      given(login.execute(new LoginCommand(EMAIL, PASSWORD, rememberMe, "127.0.0.1")))
           .willReturn(session(rememberMe));
       String body =
           """
@@ -205,12 +205,17 @@ class AuthControllerResponseTests {
     }
 
     @ParameterizedTest(name = "{0} → HTTP {1}")
-    @CsvSource({"INVALID_CREDENTIALS,401", "ACCOUNT_LOCKED,403", "EMAIL_NOT_VERIFIED,403"})
+    @CsvSource({
+      "INVALID_CREDENTIALS,401",
+      "ACCOUNT_LOCKED,403",
+      "EMAIL_NOT_VERIFIED,403",
+      "RATE_LIMIT_EXCEEDED,429"
+    })
     @DisplayName("Đăng nhập bị từ chối trả đúng mã lỗi và không cấp cookie")
     void shouldRejectLoginWhenCredentialsOrAccountAreUnavailable(String code, int status)
         throws Exception {
       // Given
-      given(login.execute(new LoginCommand(EMAIL, PASSWORD)))
+      given(login.execute(new LoginCommand(EMAIL, PASSWORD, false, "127.0.0.1")))
           .willThrow(new IdentityException(IdentityErrorCode.valueOf(code)));
 
       // When
