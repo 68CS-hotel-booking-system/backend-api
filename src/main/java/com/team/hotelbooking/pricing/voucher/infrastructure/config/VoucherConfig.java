@@ -40,6 +40,14 @@ public class VoucherConfig {
   }
 
   @Bean
+  public ListPublicHotelVouchersUseCase listPublicHotelVouchersUseCase(
+      VoucherService service, PlatformTransactionManager manager) {
+    var tx = new TransactionTemplate(manager);
+    tx.setReadOnly(true);
+    return hotelId -> Objects.requireNonNull(tx.execute(s -> service.listPublic(hotelId)));
+  }
+
+  @Bean
   public SetVoucherEnabledUseCase setVoucherEnabledUseCase(
       VoucherService service, PlatformTransactionManager manager) {
     var tx = new TransactionTemplate(manager);
