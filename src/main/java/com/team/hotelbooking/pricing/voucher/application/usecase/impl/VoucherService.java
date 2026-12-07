@@ -67,6 +67,17 @@ public final class VoucherService
         .map(v -> VoucherResult.from(v, vouchers.occupied(v.id(), now), now));
   }
 
+  public List<VoucherResult> listPublic(UUID hotelId) {
+    if (hotelId == null || !access.isHotelActive(hotelId)) {
+      throw new VoucherException(VoucherErrorCode.VOUCHER_NOT_FOUND);
+    }
+    var now = clock.instant();
+    return vouchers.listActiveWindow(hotelId, now).stream()
+        .map(v -> VoucherResult.from(v, vouchers.occupied(v.id(), now), now))
+        .filter(r -> "ACTIVE".equals(r.status()))
+        .toList();
+  }
+
   public VoucherResult execute(SetVoucherEnabledCommand c) {
     if (c == null || c.voucherId() == null || c.expectedVersion() < 0)
       throw new VoucherException(VoucherErrorCode.VOUCHER_INVALID);

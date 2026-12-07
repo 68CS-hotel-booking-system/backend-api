@@ -2,7 +2,6 @@ package com.team.hotelbooking.booking.application.usecase.impl;
 
 import com.team.hotelbooking.booking.application.command.CreateBookingCommand;
 import com.team.hotelbooking.booking.application.command.CreateBookingCommand.ContactInput;
-import com.team.hotelbooking.booking.application.port.BookingConfirmationEmailQueue;
 import com.team.hotelbooking.booking.application.port.BookingIdentityPort;
 import com.team.hotelbooking.booking.application.port.BookingIdentityPort.AccountSnapshot;
 import com.team.hotelbooking.booking.application.port.BookingInventoryPort;
@@ -45,7 +44,6 @@ public final class CreateBookingService implements CreateBookingUseCase {
   private static final SecureRandom CODE_RANDOM = new SecureRandom();
 
   private final com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers;
-  private final BookingConfirmationEmailQueue emails;
   private final BookingRepository bookings;
   private final BookingIdentityPort accounts;
   private final BookingPricingPort pricing;
@@ -62,8 +60,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
       BookingInventoryPort inventory,
       Clock clock,
       Duration holdTtl,
-      com.team.hotelbooking.booking.BookingCommissionCapture commissions,
-      BookingConfirmationEmailQueue emails) {
+      com.team.hotelbooking.booking.BookingCommissionCapture commissions) {
 
     this(
         bookings,
@@ -73,8 +70,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
         clock,
         holdTtl,
         commissions,
-        com.team.hotelbooking.booking.application.port.BookingVoucherPort.NONE,
-        emails);
+        com.team.hotelbooking.booking.application.port.BookingVoucherPort.NONE);
   }
 
   public CreateBookingService(
@@ -85,8 +81,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
       Clock clock,
       Duration holdTtl,
       com.team.hotelbooking.booking.BookingCommissionCapture commissions,
-      com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers,
-      BookingConfirmationEmailQueue emails) {
+      com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers) {
     this(
         bookings,
         accounts,
@@ -96,8 +91,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
         holdTtl,
         commissions,
         vouchers,
-        CreateBookingService::generateBookingCode,
-        emails);
+        CreateBookingService::generateBookingCode);
   }
 
   public CreateBookingService(
@@ -109,10 +103,8 @@ public final class CreateBookingService implements CreateBookingUseCase {
       Duration holdTtl,
       com.team.hotelbooking.booking.BookingCommissionCapture commissions,
       com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers,
-      Function<Instant, String> bookingCodeGenerator,
-      BookingConfirmationEmailQueue emails) {
+      Function<Instant, String> bookingCodeGenerator) {
     this.vouchers = vouchers;
-    this.emails = emails;
     if (holdTtl == null || holdTtl.isZero() || holdTtl.isNegative()) {
       throw new IllegalArgumentException("Hold TTL must be positive.");
     }
@@ -168,6 +160,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
       throw new BookingException(BookingErrorCode.PRICE_CHANGED);
     }
 
+    // Tạo ID, thời điểm và hạn giữ
     UUID bookingId = UUID.randomUUID();
     Instant now = clock.instant();
     Instant expiresAt = now.plus(holdTtl);
@@ -278,7 +271,6 @@ public final class CreateBookingService implements CreateBookingUseCase {
     }
     // Giữ phòng liên tục trong cùng transaction; hết phòng phải rollback cả đơn và giá chốt.
     inventory.hold(saved);
-    emails.enqueue(saved);
     return BookingDetailResult.from(saved);
   }
 

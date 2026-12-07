@@ -25,4 +25,8 @@ public class VoucherAccessAdapter implements VoucherAccessPort {
             .isPresent()
         && hotels.findById(hotel).filter(h -> actor.equals(h.ownerId())).isPresent();
   }
+
+  public boolean isHotelActive(UUID hotel) {
+    return hotel != null && hotels.isHotelActive(hotel);
+  }
 }
