@@ -1,8 +1,11 @@
 package com.team.hotelbooking.payment.infrastructure.config;
 
 import com.team.hotelbooking.payment.ContractDirectory;
+import com.team.hotelbooking.payment.VerifiedBookingPaymentRecorder;
+import com.team.hotelbooking.payment.application.port.PaymentBookingPort;
 import com.team.hotelbooking.payment.application.port.PaymentHotelPort;
 import com.team.hotelbooking.payment.application.port.PaymentIdentityPort;
+import com.team.hotelbooking.payment.application.port.VerifiedBookingPaymentRepository;
 import com.team.hotelbooking.payment.application.service.CreateContractService;
 import com.team.hotelbooking.payment.application.service.GetContractsService;
 import com.team.hotelbooking.payment.application.usecase.ActivateContractUseCase;
@@ -10,6 +13,7 @@ import com.team.hotelbooking.payment.application.usecase.CreateContractUseCase;
 import com.team.hotelbooking.payment.application.usecase.GetContractsUseCase;
 import com.team.hotelbooking.payment.application.usecase.TerminateContractUseCase;
 import com.team.hotelbooking.payment.application.usecase.impl.ActivateContractService;
+import com.team.hotelbooking.payment.application.usecase.impl.RecordVerifiedBookingPaymentService;
 import com.team.hotelbooking.payment.application.usecase.impl.TerminateContractService;
 import com.team.hotelbooking.payment.domain.repository.HotelContractRepository;
 import com.team.hotelbooking.payment.infrastructure.integration.PaymentContractDirectoryAdapter;
@@ -51,6 +55,17 @@ public class PaymentConfig {
     var transaction = new TransactionTemplate(manager);
     return command ->
         Objects.requireNonNull(transaction.execute(status -> service.execute(command)));
+  }
+
+  @Bean
+  public VerifiedBookingPaymentRecorder verifiedBookingPaymentRecorder(
+      PaymentBookingPort bookings,
+      ContractDirectory contracts,
+      VerifiedBookingPaymentRepository payments,
+      PlatformTransactionManager transactionManager) {
+    var service = new RecordVerifiedBookingPaymentService(bookings, contracts, payments);
+    var transaction = new TransactionTemplate(transactionManager);
+    return capture -> transaction.executeWithoutResult(status -> service.record(capture));
   }
 
   @Bean

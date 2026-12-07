@@ -26,7 +26,16 @@ public class BookingRoomHoldGatewayAdapter implements BookingRoomHoldGateway {
   }
 
   @Override
+  public void releaseConfirmed(UUID bookingId, UUID actorId, java.time.Instant now) {
+    release(bookingId, false, actorId, now);
+  }
+
+  @Override
   public void release(UUID bookingId, boolean expired, UUID actorId) {
+    release(bookingId, expired, actorId, clock.instant());
+  }
+
+  private void release(UUID bookingId, boolean expired, UUID actorId, java.time.Instant now) {
     inventory.release(
         bookingId,
         expired
@@ -41,7 +50,7 @@ public class BookingRoomHoldGatewayAdapter implements BookingRoomHoldGateway {
       assignment.setStatus(
           com.team.hotelbooking.inventory.infrastructure.persistence.entity.RoomAssignmentJpaEntity
               .DbRoomAssignmentStatus.RELEASED);
-      assignment.setReleasedAt(clock.instant());
+      assignment.setReleasedAt(now);
       assignment.setReleasedByUserId(actorId);
       assignment.setReleaseReason(expired ? "Đơn hết hạn" : "Khách hủy đơn");
       assignments.saveAndFlush(assignment);

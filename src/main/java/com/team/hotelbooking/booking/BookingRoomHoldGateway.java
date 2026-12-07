@@ -18,6 +18,8 @@ public interface BookingRoomHoldGateway {
 
   boolean confirmIfHeld(UUID bookingId, UUID hotelId, List<UUID> roomTypeIds);
 
+  void releaseConfirmed(UUID bookingId, UUID actorId, Instant now);
+
   record HoldRequest(
       UUID bookingId,
       UUID hotelId,
