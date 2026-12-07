@@ -11,106 +11,118 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @DisplayName("Quy tắc giá từng đêm dùng chung cho báo giá và tìm kiếm (PR-02)")
 class NightlyPriceResolverTests {
-
   private static final LocalDate CHECK_IN = LocalDate.of(2026, 12, 1);
   private static final LocalDate CHECK_OUT = LocalDate.of(2026, 12, 4);
 
-  @Test
-  @DisplayName("Giá hiệu lực một ngày trùng với quy tắc giá của kỳ lưu trú")
-  void shouldUseSameEffectivePriceForGridAndStay() {
-    for (long basePrice : new long[] {0L, 500_000L}) {
-      for (Long customRate : new Long[] {null, 700_000L, 0L, -1L}) {
-        var effective = NightlyPriceResolver.resolveNight(basePrice, customRate);
-        var stay =
-            NightlyPriceResolver.resolve(
-                basePrice,
-                customRate == null ? Map.of() : Map.of(CHECK_IN, customRate),
-                CHECK_IN,
-                CHECK_IN.plusDays(1));
-        assertThat(stay.sellable()).isEqualTo(effective.amount() != null);
-        if (stay.sellable()) {
-          assertThat(stay.totalAmount()).isEqualTo(effective.amount());
-          assertThat(effective.source().name()).isEqualTo(customRate == null ? "BASE" : "RATE");
-        } else {
-          assertThat(effective.source().name()).isEqualTo("NONE");
-        }
-      }
+  @ParameterizedTest(name = "Base={0}, rate={1} → giá={2}, nguồn={3}")
+  @CsvSource(
+      value = {
+        "0,NULL,NULL,NONE", "500000,NULL,500000,BASE",
+        "0,700000,700000,RATE", "500000,700000,700000,RATE",
+        "0,0,NULL,NONE", "500000,0,NULL,NONE",
+        "0,-1,NULL,NONE", "500000,-1,NULL,NONE"
+      },
+      nullValues = "NULL")
+  @DisplayName(
+      "Giá một ngày và kỳ lưu trú đều khớp bảng giá kỳ vọng, không tự suy expected từ resolver")
+  void shouldResolveKnownPriceWhenBaseOrCustomRateIsProvided(
+      long basePrice, Long customRate, Long expectedAmount, String expectedSource) {
+    // Given
+    Map<LocalDate, Long> rates = customRate == null ? Map.of() : Map.of(CHECK_IN, customRate);
+
+    // When
+    var effective = NightlyPriceResolver.resolveNight(basePrice, customRate);
+    var stay = NightlyPriceResolver.resolve(basePrice, rates, CHECK_IN, CHECK_IN.plusDays(1));
+
+    // Then
+    assertThat(effective.amount()).isEqualTo(expectedAmount);
+    assertThat(effective.source().name()).isEqualTo(expectedSource);
+    assertThat(stay.sellable()).isEqualTo(expectedAmount != null);
+    if (expectedAmount != null) {
+      assertThat(stay.totalAmount()).isEqualTo(expectedAmount);
+      assertThat(stay.nightlyPrices()).containsExactly(new NightlyPrice(CHECK_IN, expectedAmount));
+    } else {
+      assertThat(stay.firstUnpricedNight()).isEqualTo(CHECK_IN);
+      assertThat(stay.nightlyPrices()).isEmpty();
     }
   }
 
   @Nested
   @DisplayName("NightlyPriceResolver.resolve")
   class ResolveTests {
-
     @Test
     @DisplayName("Ưu tiên room_rates, đêm không có giá riêng dùng base_price")
-    void shouldPreferDailyRateAndFallBackToBasePrice() {
+    void shouldPreferDailyRateWhenPresentAndUseBasePriceForOtherNights() {
+      // Given
+      Map<LocalDate, Long> rates = Map.of(CHECK_IN.plusDays(1), 1_500_000L);
+
       // When
-      NightlyPriceResolver.Resolution resolution =
-          NightlyPriceResolver.resolve(
-              1_000_000L, Map.of(CHECK_IN.plusDays(1), 1_500_000L), CHECK_IN, CHECK_OUT);
+      var result = NightlyPriceResolver.resolve(1_000_000L, rates, CHECK_IN, CHECK_OUT);
 
       // Then
-      assertThat(resolution.sellable()).isTrue();
-      assertThat(resolution.nightlyPrices())
+      assertThat(result.sellable()).isTrue();
+      assertThat(result.nightlyPrices())
           .containsExactly(
               new NightlyPrice(CHECK_IN, 1_000_000L),
               new NightlyPrice(CHECK_IN.plusDays(1), 1_500_000L),
               new NightlyPrice(CHECK_IN.plusDays(2), 1_000_000L));
-      assertThat(resolution.totalAmount()).isEqualTo(3_500_000L);
+      assertThat(result.totalAmount()).isEqualTo(3_500_000L);
     }
 
     @Test
-    @DisplayName("Không bán được khi một đêm không có giá riêng và base_price = 0")
-    void shouldBeUnsellableWhenNightFallsBackToZeroBasePrice() {
+    @DisplayName("Dừng tại đêm thiếu giá khi base_price bằng 0")
+    void shouldBeUnsellableWhenOneNightHasNoValidPrice() {
+      // Given
+      Map<LocalDate, Long> rates = Map.of(CHECK_IN, 900_000L, CHECK_IN.plusDays(2), 900_000L);
+
       // When
-      NightlyPriceResolver.Resolution resolution =
-          NightlyPriceResolver.resolve(
-              0L, Map.of(CHECK_IN, 900_000L, CHECK_IN.plusDays(2), 900_000L), CHECK_IN, CHECK_OUT);
+      var result = NightlyPriceResolver.resolve(0L, rates, CHECK_IN, CHECK_OUT);
 
       // Then
-      assertThat(resolution.sellable()).isFalse();
-      assertThat(resolution.firstUnpricedNight()).isEqualTo(CHECK_IN.plusDays(1));
+      assertThat(result.sellable()).isFalse();
+      assertThat(result.firstUnpricedNight()).isEqualTo(CHECK_IN.plusDays(1));
     }
 
     @Test
-    @DisplayName("Giá riêng bằng 0 cũng là chưa có giá hợp lệ, dù base_price > 0")
-    void shouldBeUnsellableWhenDailyRateIsZero() {
-      assertThat(
-              NightlyPriceResolver.resolve(1_000_000L, Map.of(CHECK_IN, 0L), CHECK_IN, CHECK_OUT)
-                  .sellable())
-          .isFalse();
+    @DisplayName("Giá riêng bằng 0 không được thay bằng base_price dương")
+    void shouldBeUnsellableWhenCustomRateIsZero() {
+      // When
+      var result =
+          NightlyPriceResolver.resolve(1_000_000L, Map.of(CHECK_IN, 0L), CHECK_IN, CHECK_OUT);
+
+      // Then
+      assertThat(result.sellable()).isFalse();
     }
   }
 
   @Nested
   @DisplayName("NightlyPriceResolver.validateStay")
   class ValidateStayTests {
-
     @Test
     @DisplayName("Từ chối quá 30 đêm")
-    void shouldRejectWhenStayExceedsThirtyNights() {
+    void shouldRejectStayWhenItExceedsThirtyNights() {
+      // When / Then
       assertThatThrownBy(
               () -> NightlyPriceResolver.validateStay(CHECK_IN, CHECK_IN.plusDays(31), CHECK_IN))
-          .isInstanceOf(PricingException.class)
-          .satisfies(
-              ex ->
-                  assertThat(((PricingException) ex).code())
-                      .isEqualTo(PricingErrorCode.MAX_STAY_EXCEEDED));
+          .isInstanceOfSatisfying(
+              PricingException.class,
+              error -> assertThat(error.code()).isEqualTo(PricingErrorCode.MAX_STAY_EXCEEDED));
     }
 
     @Test
     @DisplayName("Từ chối ngày nhận phòng trong quá khứ")
-    void shouldRejectWhenCheckInIsInPast() {
+    void shouldRejectStayWhenCheckInIsInPast() {
+      // When / Then
       assertThatThrownBy(
               () -> NightlyPriceResolver.validateStay(CHECK_IN, CHECK_OUT, CHECK_IN.plusDays(1)))
-          .satisfies(
-              ex ->
-                  assertThat(((PricingException) ex).code())
-                      .isEqualTo(PricingErrorCode.INVALID_DATE_RANGE));
+          .isInstanceOfSatisfying(
+              PricingException.class,
+              error -> assertThat(error.code()).isEqualTo(PricingErrorCode.INVALID_DATE_RANGE));
     }
   }
 }

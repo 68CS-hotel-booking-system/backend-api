@@ -29,7 +29,9 @@
     <properties>
         <java.version>21</java.version>
         <spring-modulith.version>2.1.0</spring-modulith.version>
-        <!-- Rỗng để @{argLine} của surefire luôn được thay thế; plugin khác hoặc -DargLine có thể bổ sung. -->
+        <jacoco.version>0.8.16</jacoco.version>
+        <!-- Giữ giá trị rỗng để Surefire vẫn chạy khi bỏ qua JaCoCo hoặc không truyền JVM args. -->
+        <jacocoArgLine/>
         <argLine/>
         <aws-sdk.version>2.57.10</aws-sdk.version>
     </properties>
@@ -203,8 +205,39 @@
                 <configuration>
                     <!-- Windows đặt múi giờ Việt Nam báo tên cũ Asia/Saigon mà PostgreSQL 17 từ chối;
                          UTC cũng khớp hibernate.jdbc.time_zone để cột TIME không bị lệch. -->
-                    <argLine>@{argLine} -Duser.timezone=UTC</argLine>
+                    <argLine>@{jacocoArgLine} @{argLine} -Duser.timezone=UTC</argLine>
                 </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>jacoco-prepare-agent</id>
+                        <phase>initialize</phase>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                        <configuration>
+                            <propertyName>jacocoArgLine</propertyName>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>jacoco-report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                        <configuration>
+                            <formats>
+                                <format>HTML</format>
+                                <format>XML</format>
+                                <format>CSV</format>
+                            </formats>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

@@ -21,12 +21,112 @@ public record ManagementHotelResult(
     Short starRating,
     LocalTime checkInTime,
     LocalTime checkOutTime,
+    String cancellationPolicy,
+    int freeCancellationHours,
+    int partialRefundHours,
+    int partialRefundPercent,
     String status,
     Instant createdAt,
     Instant updatedAt,
-    long version) {
+    long version,
+    String accessLevel) {
+
+  public ManagementHotelResult(
+      UUID id,
+      UUID ownerId,
+      UUID cityId,
+      String name,
+      String slug,
+      String description,
+      String address,
+      String contactPhone,
+      String contactEmail,
+      BigDecimal latitude,
+      BigDecimal longitude,
+      Short starRating,
+      LocalTime checkInTime,
+      LocalTime checkOutTime,
+      String status,
+      Instant createdAt,
+      Instant updatedAt,
+      long version,
+      String accessLevel) {
+    this(
+        id,
+        ownerId,
+        cityId,
+        name,
+        slug,
+        description,
+        address,
+        contactPhone,
+        contactEmail,
+        latitude,
+        longitude,
+        starRating,
+        checkInTime,
+        checkOutTime,
+        "FLEXIBLE",
+        24,
+        0,
+        0,
+        status,
+        createdAt,
+        updatedAt,
+        version,
+        accessLevel);
+  }
+
+  public ManagementHotelResult(
+      UUID id,
+      UUID ownerId,
+      UUID cityId,
+      String name,
+      String slug,
+      String description,
+      String address,
+      String contactPhone,
+      String contactEmail,
+      BigDecimal latitude,
+      BigDecimal longitude,
+      Short starRating,
+      LocalTime checkInTime,
+      LocalTime checkOutTime,
+      String status,
+      Instant createdAt,
+      Instant updatedAt,
+      long version) {
+    this(
+        id,
+        ownerId,
+        cityId,
+        name,
+        slug,
+        description,
+        address,
+        contactPhone,
+        contactEmail,
+        latitude,
+        longitude,
+        starRating,
+        checkInTime,
+        checkOutTime,
+        "FLEXIBLE",
+        24,
+        0,
+        0,
+        status,
+        createdAt,
+        updatedAt,
+        version,
+        null);
+  }
 
   public static ManagementHotelResult from(Hotel hotel) {
+    return from(hotel, null);
+  }
+
+  public static ManagementHotelResult from(Hotel hotel, String accessLevel) {
     return new ManagementHotelResult(
         hotel.id(),
         hotel.ownerId(),
@@ -42,9 +142,14 @@ public record ManagementHotelResult(
         hotel.starRating(),
         hotel.checkInTime(),
         hotel.checkOutTime(),
+        hotel.cancellationPolicy().type().name(),
+        hotel.cancellationPolicy().freeCancellationHours(),
+        hotel.cancellationPolicy().partialRefundHours(),
+        hotel.cancellationPolicy().partialRefundPercent(),
         hotel.status().name(),
         hotel.createdAt(),
         hotel.updatedAt(),
-        hotel.version());
+        hotel.version(),
+        accessLevel);
   }
 }

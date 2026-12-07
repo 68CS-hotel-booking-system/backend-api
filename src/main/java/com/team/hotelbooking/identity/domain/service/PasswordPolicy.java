@@ -4,15 +4,19 @@ import com.team.hotelbooking.identity.domain.exception.IdentityException;
 
 public final class PasswordPolicy {
 
+  public static final int MIN_LENGTH = 8;
+  public static final int MAX_LENGTH = 128;
+
   private PasswordPolicy() {}
 
   public static void validateNewPassword(String password) {
     if (password == null
-        || password.length() < 15
-        || password.length() > 128
+        || password.length() < MIN_LENGTH
+        || password.length() > MAX_LENGTH
         || password.isBlank()) {
 
-      throw IdentityException.invalid("Mật khẩu phải có từ 15 đến 128 ký tự.");
+      throw IdentityException.invalid(
+          "Mật khẩu phải có từ 8 đến 128 ký tự và không được chỉ chứa khoảng trắng.");
     }
   }
 }

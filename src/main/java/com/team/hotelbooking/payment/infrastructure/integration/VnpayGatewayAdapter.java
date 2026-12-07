@@ -140,6 +140,136 @@ public class VnpayGatewayAdapter implements VnpayGateway {
   }
 
   @Override
+  public VnpayRefundResponse refund(VnpayRefundRequest req) {
+    if (!enabled()) {
+      throw new FinanceException(FinanceErrorCode.PAYMENT_UNAVAILABLE);
+    }
+    if (req == null
+        || req.paymentId() == null
+        || req.refundAmountVnd() <= 0
+        || req.originalPaidAt() == null) {
+      throw new FinanceException(FinanceErrorCode.INVALID_REFUND);
+    }
+    String requestId = UUID.randomUUID().toString().replace("-", "");
+    String version = "2.1.0";
+    String command = "refund";
+    String tmnCode = properties.tmnCode();
+    String txnType = req.partial() ? "03" : "02";
+    String txnRef = req.paymentId().toString();
+    String amount = Long.toString(Math.multiplyExact(req.refundAmountVnd(), 100));
+    String txnNo = req.originalTransactionNo() == null ? "" : req.originalTransactionNo().trim();
+    String txnDate = DATE.format(req.originalPaidAt());
+    String createBy =
+        req.createdBy() == null || req.createdBy().isBlank() ? "admin" : req.createdBy().trim();
+    String createDate = DATE.format(req.requestedAt());
+    String ipAddr =
+        req.ipAddress() == null || req.ipAddress().isBlank() ? "127.0.0.1" : req.ipAddress().trim();
+    String orderInfo =
+        req.orderInfo() == null || req.orderInfo().isBlank()
+            ? "Hoan tien dat phong"
+            : req.orderInfo().trim();
+
+    String checksumData =
+        refundChecksumData(
+            requestId,
+            version,
+            command,
+            tmnCode,
+            txnType,
+            txnRef,
+            amount,
+            txnNo,
+            txnDate,
+            createBy,
+            createDate,
+            ipAddr,
+            orderInfo);
+    String secureHash = HexFormat.of().formatHex(hmac(checksumData));
+
+    Map<String, String> payload = new java.util.LinkedHashMap<>();
+    payload.put("vnp_RequestId", requestId);
+    payload.put("vnp_Version", version);
+    payload.put("vnp_Command", command);
+    payload.put("vnp_TmnCode", tmnCode);
+    payload.put("vnp_TransactionType", txnType);
+    payload.put("vnp_TxnRef", txnRef);
+    payload.put("vnp_Amount", amount);
+    payload.put("vnp_TransactionNo", txnNo);
+    payload.put("vnp_TransactionDate", txnDate);
+    payload.put("vnp_CreateBy", createBy);
+    payload.put("vnp_CreateDate", createDate);
+    payload.put("vnp_IpAddr", ipAddr);
+    payload.put("vnp_OrderInfo", orderInfo);
+    payload.put("vnp_SecureHash", secureHash);
+
+    String jsonBody = json.writeValueAsString(payload);
+    var request =
+        HttpRequest.newBuilder(URI.create(properties.apiUrl()))
+            .timeout(Duration.ofSeconds(10))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+            .build();
+    try {
+      var response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+      if (response.statusCode() != 200 || response.body() == null || response.body().isBlank()) {
+        throw new FinanceException(
+            FinanceErrorCode.REFUND_GATEWAY_ERROR,
+            "Cổng hoàn tiền VNPAY trả về HTTP " + response.statusCode() + ".");
+      }
+      var tree = json.readTree(response.body());
+      String responseCode = tree.path("vnp_ResponseCode").asText("");
+      String message = tree.path("vnp_Message").asText("Không rõ phản hồi từ VNPAY.");
+      String refundTxnNo = tree.path("vnp_TransactionNo").asText("");
+      boolean ok = "00".equals(responseCode);
+      if (!ok) {
+        return new VnpayRefundResponse(false, responseCode, message, refundTxnNo);
+      }
+      String ref =
+          !refundTxnNo.isBlank() && !"0".equals(refundTxnNo)
+              ? refundTxnNo
+              : "VNPAY-" + requestId.substring(0, 12);
+      return new VnpayRefundResponse(true, responseCode, message, ref);
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new FinanceException(FinanceErrorCode.REFUND_GATEWAY_ERROR);
+    } catch (IOException | tools.jackson.core.JacksonException exception) {
+      throw new FinanceException(FinanceErrorCode.REFUND_GATEWAY_ERROR);
+    }
+  }
+
+  static String refundChecksumData(
+      String requestId,
+      String version,
+      String command,
+      String tmnCode,
+      String txnType,
+      String txnRef,
+      String amount,
+      String txnNo,
+      String txnDate,
+      String createBy,
+      String createDate,
+      String ipAddr,
+      String orderInfo) {
+    return String.join(
+        "|",
+        requestId,
+        version,
+        command,
+        tmnCode,
+        txnType,
+        txnRef,
+        amount,
+        txnNo,
+        txnDate,
+        createBy,
+        createDate,
+        ipAddr,
+        orderInfo);
+  }
+
+  @Override
   public boolean verify(Map<String, String> parameters) {
     String signature = parameters.get("vnp_SecureHash");
     if (!enabled() || signature == null || !signature.matches("[a-fA-F0-9]{128}")) return false;

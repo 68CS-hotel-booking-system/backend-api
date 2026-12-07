@@ -20,13 +20,53 @@ public record GetPublicHotelResult(
     Short starRating,
     LocalTime checkInTime,
     LocalTime checkOutTime,
-    List<ListAmenitiesResult> amenities) {
+    String cancellationPolicy,
+    int freeCancellationHours,
+    int partialRefundHours,
+    int partialRefundPercent,
+    List<ListAmenitiesResult> amenities,
+    boolean acceptingBookings) {
+
+  public GetPublicHotelResult(
+      UUID id,
+      UUID cityId,
+      String name,
+      String slug,
+      String description,
+      String address,
+      BigDecimal latitude,
+      BigDecimal longitude,
+      Short starRating,
+      LocalTime checkInTime,
+      LocalTime checkOutTime,
+      List<ListAmenitiesResult> amenities,
+      boolean acceptingBookings) {
+    this(
+        id,
+        cityId,
+        name,
+        slug,
+        description,
+        address,
+        latitude,
+        longitude,
+        starRating,
+        checkInTime,
+        checkOutTime,
+        "FLEXIBLE",
+        24,
+        0,
+        0,
+        amenities,
+        acceptingBookings);
+  }
 
   public GetPublicHotelResult {
     amenities = List.copyOf(amenities);
   }
 
-  public static GetPublicHotelResult from(Hotel hotel, List<Amenity> amenities) {
+  public static GetPublicHotelResult from(
+      Hotel hotel, List<Amenity> amenities, boolean acceptingBookings) {
     return new GetPublicHotelResult(
         hotel.id(),
         hotel.cityId(),
@@ -39,6 +79,11 @@ public record GetPublicHotelResult(
         hotel.starRating(),
         hotel.checkInTime(),
         hotel.checkOutTime(),
-        amenities.stream().map(ListAmenitiesResult::from).toList());
+        hotel.cancellationPolicy().type().name(),
+        hotel.cancellationPolicy().freeCancellationHours(),
+        hotel.cancellationPolicy().partialRefundHours(),
+        hotel.cancellationPolicy().partialRefundPercent(),
+        amenities.stream().map(ListAmenitiesResult::from).toList(),
+        acceptingBookings);
   }
 }

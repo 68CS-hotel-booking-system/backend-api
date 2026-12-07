@@ -28,7 +28,8 @@ public interface StayQuoteDirectory {
     HOTEL_NOT_FOUND,
     ROOM_TYPE_NOT_FOUND,
     INVALID_OCCUPANCY,
-    RATE_NOT_AVAILABLE
+    RATE_NOT_AVAILABLE,
+    VOUCHER_UNAVAILABLE
   }
 
   final class StayQuoteCalculationException extends RuntimeException {
@@ -50,7 +51,18 @@ public interface StayQuoteDirectory {
       LocalDate checkOut,
       LocalTime expectedCheckInTime,
       LocalTime expectedCheckOutTime,
-      List<StayQuoteItemRequest> items) {}
+      List<StayQuoteItemRequest> items,
+      String voucherCode) {
+    public StayQuoteRequest(
+        UUID hotelId,
+        LocalDate checkIn,
+        LocalDate checkOut,
+        LocalTime expectedCheckInTime,
+        LocalTime expectedCheckOutTime,
+        List<StayQuoteItemRequest> items) {
+      this(hotelId, checkIn, checkOut, expectedCheckInTime, expectedCheckOutTime, items, null);
+    }
+  }
 
   record StayQuoteItemRequest(UUID roomTypeId, int quantity, int adults, int children) {}
 
@@ -73,7 +85,57 @@ public interface StayQuoteDirectory {
       long subtotalAmount,
       long discountAmount,
       long totalAmount,
-      List<StayQuoteItemSnapshot> items) {}
+      List<StayQuoteItemSnapshot> items,
+      String cancellationPolicy,
+      int freeCancellationHours,
+      int partialRefundHours,
+      int partialRefundPercent) {
+    public StayQuoteSnapshot(
+        UUID hotelId,
+        LocalDate checkIn,
+        LocalDate checkOut,
+        int days,
+        int nights,
+        LocalTime standardCheckInTime,
+        LocalTime standardCheckOutTime,
+        LocalTime expectedCheckInTime,
+        LocalTime expectedCheckOutTime,
+        String currency,
+        long roomSubtotalAmount,
+        long earlyCheckInSurchargeAmount,
+        long lateCheckOutSurchargeAmount,
+        long extraGuestSurchargeAmount,
+        long surchargeAmount,
+        long subtotalAmount,
+        long discountAmount,
+        long totalAmount,
+        List<StayQuoteItemSnapshot> items) {
+      this(
+          hotelId,
+          checkIn,
+          checkOut,
+          days,
+          nights,
+          standardCheckInTime,
+          standardCheckOutTime,
+          expectedCheckInTime,
+          expectedCheckOutTime,
+          currency,
+          roomSubtotalAmount,
+          earlyCheckInSurchargeAmount,
+          lateCheckOutSurchargeAmount,
+          extraGuestSurchargeAmount,
+          surchargeAmount,
+          subtotalAmount,
+          discountAmount,
+          totalAmount,
+          items,
+          "FLEXIBLE",
+          24,
+          0,
+          0);
+    }
+  }
 
   record StayQuoteItemSnapshot(
       UUID roomTypeId,

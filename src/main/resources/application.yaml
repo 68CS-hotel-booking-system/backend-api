@@ -1,5 +1,6 @@
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:native}
 
 app:
   pagination:
@@ -13,6 +14,7 @@ payment:
     hash-secret: ${VNPAY_HASH_SECRET:}
     payment-url: ${VNPAY_PAYMENT_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
     return-url: ${VNPAY_RETURN_URL:http://localhost:5173/payment/return}
+    api-url: ${VNPAY_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
 
 spring:
   application:
@@ -75,6 +77,12 @@ media:
     max-pixels: 16000000
   access:
     ttl: PT5M
+  cleanup:
+    enabled: ${MEDIA_CLEANUP_ENABLED:true}
+    fixed-delay-ms: ${MEDIA_CLEANUP_FIXED_DELAY_MS:5000}
+    grace-window: ${MEDIA_CLEANUP_GRACE_WINDOW:PT38S}
+    retry-delay: ${MEDIA_CLEANUP_RETRY_DELAY:PT10S}
+    stale-pending-age: ${MEDIA_CLEANUP_STALE_PENDING_AGE:PT2M}
 
 auth:
   google:
@@ -97,6 +105,10 @@ auth:
   register:
     max-requests: 5
     window-seconds: 60
+
+  login:
+    max-failed-attempts: ${AUTH_LOGIN_MAX_FAILED_ATTEMPTS:10}
+    window: ${AUTH_LOGIN_FAILURE_WINDOW:PT60S}
 
   password-reset-url: ${AUTH_PASSWORD_RESET_URL}
   password-reset-ttl: PT15M

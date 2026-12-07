@@ -4,6 +4,7 @@ import com.team.hotelbooking.hotel.application.command.UpdateHotelCommand;
 import com.team.hotelbooking.hotel.application.result.ManagementHotelResult;
 import com.team.hotelbooking.hotel.application.usecase.UpdateHotelUseCase;
 import com.team.hotelbooking.hotel.domain.exception.HotelException;
+import com.team.hotelbooking.hotel.domain.model.CancellationPolicy;
 import com.team.hotelbooking.hotel.domain.model.Hotel;
 import com.team.hotelbooking.hotel.domain.repository.HotelRepository;
 import java.time.Clock;
@@ -35,6 +36,23 @@ public class UpdateHotelService implements UpdateHotelUseCase {
     Hotel hotel =
         access.requireEditableHotel(command.actorUserId(), command.admin(), command.hotelId());
 
+    CancellationPolicy nextPolicy = null;
+    if (command.cancellationPolicy() != null
+        || command.freeCancellationHours() != null
+        || command.partialRefundHours() != null
+        || command.partialRefundPercent() != null) {
+      String policyType =
+          command.cancellationPolicy() != null
+              ? command.cancellationPolicy()
+              : hotel.cancellationPolicy().type().name();
+      nextPolicy =
+          CancellationPolicy.parse(
+              policyType,
+              command.freeCancellationHours(),
+              command.partialRefundHours(),
+              command.partialRefundPercent());
+    }
+
     Hotel updated =
         hotel.updateDetails(
             command.name(),
@@ -47,6 +65,7 @@ public class UpdateHotelService implements UpdateHotelUseCase {
             command.starRating(),
             command.checkInTime(),
             command.checkOutTime(),
+            nextPolicy,
             clock.instant());
 
     // HT-07: chỉ ghi bảng hotels. Đơn đặt phải giữ bản chụp tên/chính sách của riêng nó,

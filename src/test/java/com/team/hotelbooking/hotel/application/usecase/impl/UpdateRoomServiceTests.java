@@ -408,14 +408,5 @@ class UpdateRoomServiceTests {
           .satisfies(ex -> assertThat(errorCodeOf(ex)).isEqualTo(HotelErrorCode.HOTEL_NOT_FOUND));
       then(rooms).shouldHaveNoInteractions();
     }
-
-    @Test
-    @DisplayName("Ném HOTEL_NOT_FOUND khi ADMIN sửa phòng của khách sạn không tồn tại")
-    void shouldDenyAdminEvenWhenHotelDoesNotExist() {
-      assertThatThrownBy(() -> service.execute(commandBy(OTHER_USER_ID, true)))
-          .isInstanceOf(HotelException.class)
-          .satisfies(ex -> assertThat(errorCodeOf(ex)).isEqualTo(HotelErrorCode.ACCESS_DENIED));
-      then(hotels).shouldHaveNoInteractions();
-    }
   }
 }

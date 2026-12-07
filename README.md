@@ -2,6 +2,9 @@
 
 Backend đặt phòng khách sạn dùng Spring Boot, Java 21 và PostgreSQL, tổ chức theo Modular Monolith.
 
+Mật khẩu mới khi đăng ký, đổi hoặc đặt lại có từ 8 đến 128 ký tự, không chỉ chứa khoảng trắng;
+không bắt buộc chữ hoa, chữ số hay ký tự đặc biệt. Mật khẩu hiện tại tiếp tục đăng nhập bình thường.
+
 ## Yêu cầu
 
 - JDK 21, Maven.
@@ -65,6 +68,40 @@ mvn verify
 
 `verify` kiểm tra format, compile, chạy test và đóng gói. Test tích hợp cần Docker để Testcontainers tạo PostgreSQL
 riêng.
+
+## Đo test coverage bằng JaCoCo
+
+[Cấu trúc và cách chạy test](src/test/README.md): test theo module, nhóm tích hợp, kiến trúc, migration và helper dùng chung.
+
+JaCoCo được gắn vào JVM chạy test qua Maven Surefire. Chạy tại thư mục gốc backend, với Docker Engine đang chạy:
+
+```powershell
+mvn clean verify
+Start-Process .\target\site\jacoco\index.html
+```
+
+Kết quả sau khi `verify` thành công:
+
+- `target/site/jacoco/index.html`: báo cáo HTML theo package, class và source; xem line/branch coverage.
+- `target/site/jacoco/jacoco.xml`: báo cáo XML để tích hợp công cụ phân tích hoặc CI.
+- `target/site/jacoco/jacoco.csv`: số liệu CSV.
+- `target/jacoco.exec`: dữ liệu thực thi coverage.
+
+Đọc coverage toàn dự án từ trang tổng quan HTML hoặc counter cấp report trong XML. CSV thống kê theo class;
+cộng trực tiếp số dòng có thể đếm trùng các class chung một file source. Xem [cách JaCoCo tính coverage](https://www.jacoco.org/jacoco/trunk/doc/counters.html).
+
+Lệnh `clean` xóa dữ liệu lần trước để báo cáo phản ánh đúng bộ test vừa chạy. Hiện unit test, web test và integration
+test cùng chạy bằng Surefire nên báo cáo là coverage tổng hợp của các test đã chạy. JaCoCo chưa áp dụng ngưỡng
+coverage làm điều kiện chặn build; số liệu ban đầu dùng để xác định phần còn thiếu test.
+
+Khi chỉ chạy `mvn test`, tạo báo cáo bằng `mvn jacoco:report` sau khi test hoàn tất. Nếu cần bỏ qua đo coverage:
+
+```powershell
+mvn "-Djacoco.skip=true" verify
+```
+
+Các file trong `target/` được bỏ qua bởi Git. Coverage cho biết code đã được thực thi; chất lượng assertion và
+tính đầy đủ của kịch bản cần được đánh giá cùng test case.
 
 ## Cấu trúc
 

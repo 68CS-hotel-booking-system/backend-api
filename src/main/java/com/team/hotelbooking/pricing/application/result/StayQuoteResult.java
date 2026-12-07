@@ -25,7 +25,57 @@ public record StayQuoteResult(
     long subtotalAmount,
     long discountAmount,
     long totalAmount,
-    List<ItemQuoteResult> items) {
+    List<ItemQuoteResult> items,
+    String cancellationPolicy,
+    int freeCancellationHours,
+    int partialRefundHours,
+    int partialRefundPercent) {
+
+  public StayQuoteResult(
+      UUID hotelId,
+      LocalDate checkIn,
+      LocalDate checkOut,
+      int days,
+      int nights,
+      LocalTime standardCheckInTime,
+      LocalTime standardCheckOutTime,
+      LocalTime expectedCheckInTime,
+      LocalTime expectedCheckOutTime,
+      String currency,
+      long roomSubtotalAmount,
+      long earlyCheckInSurchargeAmount,
+      long lateCheckOutSurchargeAmount,
+      long extraGuestSurchargeAmount,
+      long surchargeAmount,
+      long subtotalAmount,
+      long discountAmount,
+      long totalAmount,
+      List<ItemQuoteResult> items) {
+    this(
+        hotelId,
+        checkIn,
+        checkOut,
+        days,
+        nights,
+        standardCheckInTime,
+        standardCheckOutTime,
+        expectedCheckInTime,
+        expectedCheckOutTime,
+        currency,
+        roomSubtotalAmount,
+        earlyCheckInSurchargeAmount,
+        lateCheckOutSurchargeAmount,
+        extraGuestSurchargeAmount,
+        surchargeAmount,
+        subtotalAmount,
+        discountAmount,
+        totalAmount,
+        items,
+        "FLEXIBLE",
+        24,
+        0,
+        0);
+  }
 
   public record ItemQuoteResult(
       UUID roomTypeId,
@@ -86,6 +136,10 @@ public record StayQuoteResult(
         domain.subtotalAmount(),
         domain.discountAmount(),
         domain.totalAmount(),
-        domain.items().stream().map(ItemQuoteResult::from).toList());
+        domain.items().stream().map(ItemQuoteResult::from).toList(),
+        domain.cancellationPolicy(),
+        domain.freeCancellationHours(),
+        domain.partialRefundHours(),
+        domain.partialRefundPercent());
   }
 }
