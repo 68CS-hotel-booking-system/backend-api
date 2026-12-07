@@ -65,6 +65,7 @@ class BookingServicesTests {
   private static final UUID HOTEL_ID = UUID.fromString("30000000-0000-0000-0000-000000000003");
   private static final UUID ROOM_TYPE_ID = UUID.fromString("40000000-0000-0000-0000-000000000004");
 
+  @Mock private com.team.hotelbooking.booking.application.port.BookingConfirmationEmailQueue emails;
   @Mock private BookingRepository bookings;
   @Mock private BookingIdentityPort accounts;
   @Mock private BookingHotelPort hotels;
@@ -89,7 +90,8 @@ class BookingServicesTests {
             inventory,
             clock,
             Duration.ofMinutes(15),
-            org.mockito.Mockito.mock(com.team.hotelbooking.booking.BookingCommissionCapture.class));
+            org.mockito.Mockito.mock(com.team.hotelbooking.booking.BookingCommissionCapture.class),
+            emails);
     listCustomerBookingsService = new ListCustomerBookingsService(bookings, accounts, 50);
     getCustomerBookingDetailService = new GetCustomerBookingDetailService(bookings, accounts);
     listManagementBookingsService =
@@ -178,6 +180,12 @@ class BookingServicesTests {
       // Then
       assertNotNull(result.id());
       assertNotNull(result.bookingCode());
+      org.mockito.Mockito.verify(emails)
+          .enqueue(
+              org.mockito.ArgumentMatchers.argThat(
+                  booking ->
+                      booking.id().equals(result.id())
+                          && booking.booker().email().equals("booker@example.com")));
       assertEquals(CUSTOMER_ID, result.customerId());
       assertEquals(HOTEL_ID, result.hotelId());
       assertEquals(3, result.days());
@@ -335,6 +343,7 @@ class BookingServicesTests {
       assertEquals(key, stored.get().idempotencyKey());
       org.mockito.Mockito.verify(bookings, org.mockito.Mockito.times(1)).add(any(Booking.class));
       org.mockito.Mockito.verify(inventory, org.mockito.Mockito.times(1)).hold(any(Booking.class));
+      org.mockito.Mockito.verify(emails).enqueue(any(Booking.class));
       org.mockito.Mockito.verify(pricing, org.mockito.Mockito.times(1)).calculateQuote(any());
     }
 
@@ -459,6 +468,7 @@ class BookingServicesTests {
       // Then
       assertEquals(first.id(), replay.id());
       org.mockito.Mockito.verify(inventory, org.mockito.Mockito.times(1)).hold(any(Booking.class));
+      org.mockito.Mockito.verify(emails).enqueue(any(Booking.class));
     }
 
     @Test
@@ -525,6 +535,7 @@ class BookingServicesTests {
           assertThrows(BookingException.class, () -> createBookingService.execute(mismatchedDates));
       assertEquals(BookingErrorCode.IDEMPOTENCY_CONFLICT, error.code());
       org.mockito.Mockito.verify(inventory, org.mockito.Mockito.times(1)).hold(any(Booking.class));
+      org.mockito.Mockito.verify(emails).enqueue(any(Booking.class));
     }
 
     @Test
@@ -635,7 +646,8 @@ class BookingServicesTests {
                       com.team.hotelbooking.booking.BookingCommissionCapture.class),
                   clock,
                   "PT15M",
-                  txManager);
+                  txManager,
+                  emails);
 
       CreateBookingCommand command =
           new CreateBookingCommand(
@@ -657,7 +669,7 @@ class BookingServicesTests {
       // Then
       assertEquals(winningBooking.id(), recovered.id());
       assertEquals(winningBooking.bookingCode(), recovered.bookingCode());
-      org.mockito.Mockito.verifyNoInteractions(inventory);
+      org.mockito.Mockito.verifyNoInteractions(inventory, emails);
       assertEquals(2, startedTransactions.size());
       assertEquals(List.of(true, false), rolledBackFlags);
       assertEquals(
@@ -741,7 +753,8 @@ class BookingServicesTests {
                   clock,
                   "PT15M",
                   txManager,
-                  now -> generatedCodes.get(codeIndex.getAndIncrement()));
+                  now -> generatedCodes.get(codeIndex.getAndIncrement()),
+                  emails);
 
       CreateBookingCommand command =
           new CreateBookingCommand(
