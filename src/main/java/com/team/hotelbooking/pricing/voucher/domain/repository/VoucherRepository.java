@@ -16,6 +16,8 @@ public interface VoucherRepository {
 
   PageResult<Voucher> list(UUID hotelId, PageQuery page);
 
+  List<Voucher> listActiveWindow(UUID hotelId, Instant now);
+
   long occupied(UUID id, Instant now);
 
   void reserve(
