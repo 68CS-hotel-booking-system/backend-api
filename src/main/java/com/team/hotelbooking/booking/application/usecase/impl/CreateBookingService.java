@@ -18,6 +18,7 @@ import com.team.hotelbooking.booking.domain.model.Booking.BookingItem;
 import com.team.hotelbooking.booking.domain.model.Booking.BookingNightPrice;
 import com.team.hotelbooking.booking.domain.model.Booking.ContactSnapshot;
 import com.team.hotelbooking.booking.domain.repository.BookingRepository;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,11 +32,16 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 public final class CreateBookingService implements CreateBookingUseCase {
 
   private static final DateTimeFormatter CODE_DATE_FORMAT =
       DateTimeFormatter.ofPattern("yyyyMMdd", Locale.ROOT);
+  private static final char[] BOOKING_CODE_ALPHABET =
+      "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
+  private static final int BOOKING_CODE_SUFFIX_LENGTH = 8;
+  private static final SecureRandom CODE_RANDOM = new SecureRandom();
 
   private final com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers;
   private final BookingRepository bookings;
@@ -45,6 +51,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
   private final Clock clock;
   private final Duration holdTtl;
   private final com.team.hotelbooking.booking.BookingCommissionCapture commissions;
+  private final Function<Instant, String> bookingCodeGenerator;
 
   public CreateBookingService(
       BookingRepository bookings,
@@ -75,6 +82,28 @@ public final class CreateBookingService implements CreateBookingUseCase {
       Duration holdTtl,
       com.team.hotelbooking.booking.BookingCommissionCapture commissions,
       com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers) {
+    this(
+        bookings,
+        accounts,
+        pricing,
+        inventory,
+        clock,
+        holdTtl,
+        commissions,
+        vouchers,
+        CreateBookingService::generateBookingCode);
+  }
+
+  public CreateBookingService(
+      BookingRepository bookings,
+      BookingIdentityPort accounts,
+      BookingPricingPort pricing,
+      BookingInventoryPort inventory,
+      Clock clock,
+      Duration holdTtl,
+      com.team.hotelbooking.booking.BookingCommissionCapture commissions,
+      com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers,
+      Function<Instant, String> bookingCodeGenerator) {
     this.vouchers = vouchers;
     if (holdTtl == null || holdTtl.isZero() || holdTtl.isNegative()) {
       throw new IllegalArgumentException("Hold TTL must be positive.");
@@ -87,6 +116,8 @@ public final class CreateBookingService implements CreateBookingUseCase {
     this.clock = clock;
     this.holdTtl = holdTtl;
     this.commissions = commissions;
+    this.bookingCodeGenerator =
+        Objects.requireNonNull(bookingCodeGenerator, "Booking code generator is required.");
   }
 
   @Override
@@ -132,7 +163,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
     UUID bookingId = UUID.randomUUID();
     Instant now = clock.instant();
     Instant expiresAt = now.plus(holdTtl);
-    String bookingCode = generateBookingCode(bookingId, now);
+    String bookingCode = bookingCodeGenerator.apply(now);
 
     int totalAdults =
         quote.items().stream().mapToInt(BookingPricingPort.CalculatedItemQuote::adults).sum();
@@ -406,9 +437,12 @@ public final class CreateBookingService implements CreateBookingUseCase {
     return ContactSnapshot.create(name, email, phone, "người ở");
   }
 
-  private static String generateBookingCode(UUID bookingId, Instant now) {
+  public static String generateBookingCode(Instant now) {
     String datePart = LocalDate.ofInstant(now, ZoneOffset.UTC).format(CODE_DATE_FORMAT);
-    String suffix = bookingId.toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
-    return "BK-" + datePart + "-" + suffix;
+    char[] suffix = new char[BOOKING_CODE_SUFFIX_LENGTH];
+    for (int i = 0; i < suffix.length; i++) {
+      suffix[i] = BOOKING_CODE_ALPHABET[CODE_RANDOM.nextInt(BOOKING_CODE_ALPHABET.length)];
+    }
+    return "BK-" + datePart + "-" + new String(suffix);
   }
 }

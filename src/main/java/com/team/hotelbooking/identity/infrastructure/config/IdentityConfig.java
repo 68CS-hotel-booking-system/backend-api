@@ -2,6 +2,7 @@ package com.team.hotelbooking.identity.infrastructure.config;
 
 import com.team.hotelbooking.identity.AccountDirectory;
 import com.team.hotelbooking.identity.application.port.AccessTokens;
+import com.team.hotelbooking.identity.application.port.LoginAttemptThrottle;
 import com.team.hotelbooking.identity.application.port.OpaqueTokens;
 import com.team.hotelbooking.identity.application.port.PasswordHasher;
 import com.team.hotelbooking.identity.application.port.PasswordResetEmailQueue;
@@ -53,6 +54,7 @@ import com.team.hotelbooking.identity.domain.repository.UserRepository;
 import com.team.hotelbooking.identity.domain.repository.UserRoleRepository;
 import com.team.hotelbooking.identity.domain.repository.VerificationTokenRepository;
 import com.team.hotelbooking.identity.infrastructure.integration.IdentityAccountDirectoryAdapter;
+import com.team.hotelbooking.identity.infrastructure.security.SlidingWindowLoginAttemptThrottle;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
@@ -160,13 +162,23 @@ public class IdentityConfig {
   }
 
   @Bean
+  public LoginAttemptThrottle loginAttemptThrottle(
+      Clock clock,
+      @Value("${auth.login.max-failed-attempts:10}") int maxFailedAttempts,
+      @Value("${auth.login.window:PT60S}") Duration window) {
+    return new SlidingWindowLoginAttemptThrottle(clock, maxFailedAttempts, window);
+  }
+
+  @Bean
   public LoginUseCase loginUseCase(
       UserRepository users,
       PasswordHasher passwords,
       LoginSessionIssuer sessionIssuer,
+      LoginAttemptThrottle loginAttemptThrottle,
       PlatformTransactionManager transactionManager) {
     String dummyHash = passwords.hash(UUID.randomUUID().toString());
-    LoginService service = new LoginService(users, passwords, sessionIssuer, dummyHash);
+    LoginService service =
+        new LoginService(users, passwords, sessionIssuer, dummyHash, loginAttemptThrottle);
 
     TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 

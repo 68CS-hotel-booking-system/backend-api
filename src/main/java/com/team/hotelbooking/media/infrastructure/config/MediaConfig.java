@@ -12,14 +12,17 @@ import com.team.hotelbooking.media.application.usecase.ReplaceHotelImagesUseCase
 import com.team.hotelbooking.media.application.usecase.impl.GetHotelImagesService;
 import com.team.hotelbooking.media.application.usecase.impl.GetMediaAccessService;
 import com.team.hotelbooking.media.application.usecase.impl.ImageUploadService;
+import com.team.hotelbooking.media.application.usecase.impl.ReconcileMediaCleanupService;
 import com.team.hotelbooking.media.application.usecase.impl.ReplaceHotelImagesService;
 import com.team.hotelbooking.media.application.usecase.impl.RoomTypeImagesService;
 import com.team.hotelbooking.media.domain.model.MediaObject;
 import com.team.hotelbooking.media.domain.repository.HotelImageAlbumRepository;
+import com.team.hotelbooking.media.domain.repository.MediaCleanupTaskRepository;
 import com.team.hotelbooking.media.domain.repository.MediaRepository;
 import com.team.hotelbooking.media.domain.repository.RoomTypeImageRepository;
 import com.team.hotelbooking.media.domain.repository.UserAvatarRepository;
 import com.team.hotelbooking.media.infrastructure.persistence.adapter.JpaHotelImageRepositoryAdapter;
+import com.team.hotelbooking.media.infrastructure.persistence.adapter.JpaMediaCleanupTaskRepositoryAdapter;
 import com.team.hotelbooking.media.infrastructure.persistence.adapter.JpaMediaRepositoryAdapter;
 import java.time.Clock;
 import java.time.Duration;
@@ -42,6 +45,7 @@ public class MediaConfig {
   @Bean
   public ImageUploadService imageUploadService(
       JpaMediaRepositoryAdapter repository,
+      JpaMediaCleanupTaskRepositoryAdapter cleanupTaskAdapter,
       UserAvatarRepository avatars,
       HotelImageAccess hotels,
       ImageInspector inspector,
@@ -49,7 +53,8 @@ public class MediaConfig {
       Clock clock,
       PlatformTransactionManager transactionManager,
       @Value("${storage.r2.bucket}") String bucket,
-      @Value("${media.upload.max-bytes:5242880}") long maxBytes) {
+      @Value("${media.upload.max-bytes:5242880}") long maxBytes,
+      @Value("${media.cleanup.grace-window:PT38S}") Duration cleanupGraceWindow) {
 
     TransactionTemplate writes = new TransactionTemplate(transactionManager);
     writes.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -90,8 +95,95 @@ public class MediaConfig {
           }
         };
 
+    MediaCleanupTaskRepository committedCleanupTasks =
+        new MediaCleanupTaskRepository() {
+          @Override
+          public void enqueue(
+              UUID mediaObjectId,
+              String objectKey,
+              Instant now,
+              Instant nextAttemptAt,
+              Instant reconcileUntil,
+              String lastError) {
+            writes.executeWithoutResult(
+                status ->
+                    cleanupTaskAdapter.enqueue(
+                        mediaObjectId, objectKey, now, nextAttemptAt, reconcileUntil, lastError));
+          }
+
+          @Override
+          public int adoptStalePendingMedia(
+              Instant createdBefore,
+              Instant now,
+              Instant nextAttemptAt,
+              Instant reconcileUntil,
+              int limit) {
+            return Objects.requireNonNull(
+                writes.execute(
+                    status ->
+                        cleanupTaskAdapter.adoptStalePendingMedia(
+                            createdBefore, now, nextAttemptAt, reconcileUntil, limit)));
+          }
+
+          @Override
+          public java.util.List<com.team.hotelbooking.media.domain.model.MediaCleanupTask>
+              findDuePending(Instant now, int limit) {
+            return Objects.requireNonNull(
+                reads.execute(status -> cleanupTaskAdapter.findDuePending(now, limit)));
+          }
+
+          @Override
+          public void markRescheduled(
+              UUID mediaObjectId,
+              int attemptCount,
+              Instant nextAttemptAt,
+              Instant now,
+              String lastError) {
+            writes.executeWithoutResult(
+                status ->
+                    cleanupTaskAdapter.markRescheduled(
+                        mediaObjectId, attemptCount, nextAttemptAt, now, lastError));
+          }
+
+          @Override
+          public void markCompleted(UUID mediaObjectId, int attemptCount, Instant completedAt) {
+            writes.executeWithoutResult(
+                status ->
+                    cleanupTaskAdapter.markCompleted(mediaObjectId, attemptCount, completedAt));
+          }
+        };
+
     return new ImageUploadService(
-        committedRepository, hotels, inspector, storage, clock, bucket, maxBytes);
+        committedRepository,
+        committedCleanupTasks,
+        hotels,
+        inspector,
+        storage,
+        clock,
+        bucket,
+        maxBytes,
+        cleanupGraceWindow);
+  }
+
+  @Bean
+  public ReconcileMediaCleanupService reconcileMediaCleanupService(
+      JpaMediaRepositoryAdapter media,
+      JpaMediaCleanupTaskRepositoryAdapter cleanupTasks,
+      ObjectStorage storage,
+      Clock clock,
+      PlatformTransactionManager transactionManager,
+      @Value("${media.cleanup.retry-delay:PT10S}") Duration retryDelay,
+      @Value("${media.cleanup.stale-pending-age:PT2M}") Duration stalePendingAge,
+      @Value("${media.cleanup.grace-window:PT38S}") Duration adoptedGraceWindow) {
+    return new ReconcileMediaCleanupService(
+        media,
+        cleanupTasks,
+        storage,
+        clock,
+        retryDelay,
+        stalePendingAge,
+        adoptedGraceWindow,
+        transactionManager);
   }
 
   @Bean

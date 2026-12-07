@@ -21,9 +21,12 @@ import com.team.hotelbooking.shared.config.PaginationProperties;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -109,6 +112,9 @@ public class BookingConfig {
         bookings, inventory, payments, clock, manager);
   }
 
+  private static final int MAX_BOOKING_CODE_ATTEMPTS = 5;
+  private static final String BOOKING_CODE_CONSTRAINT = "uq_bookings_booking_code";
+
   @Bean
   public CreateBookingUseCase createBookingUseCase(
       com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers,
@@ -120,6 +126,30 @@ public class BookingConfig {
       Clock clock,
       @Value("${booking.hold-ttl:PT15M}") String holdTtl,
       PlatformTransactionManager transactionManager) {
+    return createBookingUseCase(
+        vouchers,
+        bookings,
+        accounts,
+        pricing,
+        inventory,
+        commissions,
+        clock,
+        holdTtl,
+        transactionManager,
+        CreateBookingService::generateBookingCode);
+  }
+
+  public CreateBookingUseCase createBookingUseCase(
+      com.team.hotelbooking.booking.application.port.BookingVoucherPort vouchers,
+      BookingRepository bookings,
+      BookingIdentityPort accounts,
+      BookingPricingPort pricing,
+      BookingInventoryPort inventory,
+      com.team.hotelbooking.booking.BookingCommissionCapture commissions,
+      Clock clock,
+      String holdTtl,
+      PlatformTransactionManager transactionManager,
+      Function<Instant, String> bookingCodeGenerator) {
     CreateBookingService service =
         new CreateBookingService(
             bookings,
@@ -129,24 +159,50 @@ public class BookingConfig {
             clock,
             Duration.parse(holdTtl),
             commissions,
-            vouchers);
+            vouchers,
+            bookingCodeGenerator);
     TransactionTemplate transaction = new TransactionTemplate(transactionManager);
     TransactionTemplate replayLookupTransaction = new TransactionTemplate(transactionManager);
     replayLookupTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     replayLookupTransaction.setReadOnly(true);
 
     return command -> {
-      try {
-        return Objects.requireNonNull(transaction.execute(status -> service.execute(command)));
-      } catch (DataIntegrityViolationException exception) {
-        if (command == null || command.idempotencyKey() == null) {
-          throw exception;
+      for (int attempt = 1; attempt <= MAX_BOOKING_CODE_ATTEMPTS; attempt++) {
+        try {
+          return Objects.requireNonNull(transaction.execute(status -> service.execute(command)));
+        } catch (DataIntegrityViolationException exception) {
+          if (isBookingCodeCollision(exception)) {
+            if (attempt < MAX_BOOKING_CODE_ATTEMPTS) {
+              continue;
+            }
+            throw exception;
+          }
+          if (command == null || command.idempotencyKey() == null) {
+            throw exception;
+          }
+          return Objects.requireNonNull(
+              replayLookupTransaction.execute(
+                  status -> service.resolveIdempotentReplay(command).orElseThrow(() -> exception)));
         }
-        return Objects.requireNonNull(
-            replayLookupTransaction.execute(
-                status -> service.resolveIdempotentReplay(command).orElseThrow(() -> exception)));
       }
+      throw new IllegalStateException("Không thể cấp mã đặt phòng duy nhất sau nhiều lần thử.");
     };
+  }
+
+  private static boolean isBookingCodeCollision(Throwable error) {
+    Throwable current = error;
+    while (current != null) {
+      if (current instanceof ConstraintViolationException constraintViolation
+          && BOOKING_CODE_CONSTRAINT.equalsIgnoreCase(constraintViolation.getConstraintName())) {
+        return true;
+      }
+      String message = current.getMessage();
+      if (message != null && message.toLowerCase(Locale.ROOT).contains(BOOKING_CODE_CONSTRAINT)) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
   }
 
   @Bean
