@@ -11,6 +11,12 @@ import java.util.UUID;
 
 public interface HotelDirectory {
 
+  List<FinanceHotel> findFinanceHotels(UUID ownerId);
+
+  List<FinanceHotel> findFinanceHotelsByIds(Set<UUID> hotelIds);
+
+  record FinanceHotel(UUID id, UUID ownerId, String name, boolean active) {}
+
   // Phục vụ module booking & pricing
   Optional<HotelInfo> findById(UUID hotelId);
 
@@ -79,7 +85,21 @@ public interface HotelDirectory {
       String name,
       LocalTime checkInTime,
       LocalTime checkOutTime,
-      boolean active) {}
+      boolean active,
+      String cancellationPolicy,
+      int freeCancellationHours,
+      int partialRefundHours,
+      int partialRefundPercent) {
+    public HotelInfo(
+        UUID id,
+        UUID ownerId,
+        String name,
+        LocalTime checkInTime,
+        LocalTime checkOutTime,
+        boolean active) {
+      this(id, ownerId, name, checkInTime, checkOutTime, active, "FLEXIBLE", 24, 0, 0);
+    }
+  }
 
   record HotelSummaryView(UUID id, boolean active, boolean verified) {}
 

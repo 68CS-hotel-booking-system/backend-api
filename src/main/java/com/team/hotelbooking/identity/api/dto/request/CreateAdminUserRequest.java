@@ -1,5 +1,6 @@
 package com.team.hotelbooking.identity.api.dto.request;
 
+import com.team.hotelbooking.identity.api.validation.ValidPhoneNumber;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -10,7 +11,7 @@ import java.util.Locale;
 public record CreateAdminUserRequest(
     @NotBlank @Size(max = 100) String fullName,
     @NotBlank @Email @Size(max = 255) String email,
-    @NotBlank @Size(max = 20) String phone,
+    @NotBlank @ValidPhoneNumber @Size(max = 30) String phone,
     @NotEmpty List<@NotBlank @Size(max = 50) String> roles) {
 
   public CreateAdminUserRequest {

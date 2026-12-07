@@ -11,23 +11,30 @@ import com.team.hotelbooking.media.application.usecase.UploadUserAvatarUseCase;
 import com.team.hotelbooking.media.domain.exception.MediaErrorCode;
 import com.team.hotelbooking.media.domain.exception.MediaException;
 import com.team.hotelbooking.media.domain.model.MediaObject;
+import com.team.hotelbooking.media.domain.repository.MediaCleanupTaskRepository;
 import com.team.hotelbooking.media.domain.repository.MediaRepository;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class ImageUploadService implements UploadHotelImageUseCase, UploadUserAvatarUseCase {
 
+  private static final Duration DEFAULT_CLEANUP_GRACE_WINDOW = Duration.ofSeconds(38);
+
   private final MediaRepository media;
+  private final MediaCleanupTaskRepository cleanupTasks;
   private final HotelImageAccess hotels;
   private final ImageInspector inspector;
   private final ObjectStorage storage;
   private final Clock clock;
   private final String bucket;
   private final long maxBytes;
+  private final Duration cleanupGraceWindow;
 
   public ImageUploadService(
       MediaRepository media,
@@ -37,14 +44,39 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
       Clock clock,
       String bucket,
       long maxBytes) {
+    this(
+        media,
+        null,
+        hotels,
+        inspector,
+        storage,
+        clock,
+        bucket,
+        maxBytes,
+        DEFAULT_CLEANUP_GRACE_WINDOW);
+  }
+
+  public ImageUploadService(
+      MediaRepository media,
+      MediaCleanupTaskRepository cleanupTasks,
+      HotelImageAccess hotels,
+      ImageInspector inspector,
+      ObjectStorage storage,
+      Clock clock,
+      String bucket,
+      long maxBytes,
+      Duration cleanupGraceWindow) {
 
     this.media = media;
+    this.cleanupTasks = cleanupTasks;
     this.hotels = hotels;
     this.inspector = inspector;
     this.storage = storage;
     this.clock = clock;
     this.bucket = bucket;
     this.maxBytes = maxBytes;
+    this.cleanupGraceWindow =
+        Objects.requireNonNull(cleanupGraceWindow, "cleanupGraceWindow is required.");
   }
 
   @Override
@@ -118,8 +150,15 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
         }
 
         if (current.isPresent() && current.get().status() == MediaObject.Status.PENDING) {
-          storage.delete(key);
-          media.markDeleted(id, clock.instant());
+          if (cleanupTasks != null) {
+            Instant failedAt = clock.instant();
+            String summary = failure.getClass().getSimpleName() + ": " + failure.getMessage();
+            cleanupTasks.enqueue(
+                id, key, failedAt, failedAt, failedAt.plus(cleanupGraceWindow), summary);
+          } else {
+            storage.delete(key);
+            media.markDeleted(id, clock.instant());
+          }
         }
       } catch (RuntimeException cleanupFailure) {
         failure.addSuppressed(cleanupFailure);

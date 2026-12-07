@@ -18,7 +18,12 @@ public record GetPublicHotelResponse(
     Short starRating,
     LocalTime checkInTime,
     LocalTime checkOutTime,
-    List<ListAmenitiesResponse> amenities) {
+    String cancellationPolicy,
+    int freeCancellationHours,
+    int partialRefundHours,
+    int partialRefundPercent,
+    List<ListAmenitiesResponse> amenities,
+    boolean acceptingBookings) {
 
   public static GetPublicHotelResponse from(GetPublicHotelResult result) {
     return new GetPublicHotelResponse(
@@ -33,6 +38,11 @@ public record GetPublicHotelResponse(
         result.starRating(),
         result.checkInTime(),
         result.checkOutTime(),
-        ListAmenitiesResponse.from(result.amenities()));
+        result.cancellationPolicy(),
+        result.freeCancellationHours(),
+        result.partialRefundHours(),
+        result.partialRefundPercent(),
+        ListAmenitiesResponse.from(result.amenities()),
+        result.acceptingBookings());
   }
 }

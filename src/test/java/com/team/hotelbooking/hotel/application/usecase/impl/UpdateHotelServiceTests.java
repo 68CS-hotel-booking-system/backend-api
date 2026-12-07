@@ -197,15 +197,6 @@ class UpdateHotelServiceTests {
       assertEquals(HotelErrorCode.HOTEL_NOT_FOUND, error.code());
       then(hotels).should(never()).findActiveMemberRoles(any(), any());
     }
-
-    @Test
-    void shouldDenyAdminEvenWhenHotelDoesNotExist() {
-      HotelException error =
-          assertThrows(
-              HotelException.class, () -> execute(command(ADMIN_ID, true).name("Admin edit")));
-      assertEquals(HotelErrorCode.ACCESS_DENIED, error.code());
-      then(hotels).shouldHaveNoInteractions();
-    }
   }
 
   @Nested

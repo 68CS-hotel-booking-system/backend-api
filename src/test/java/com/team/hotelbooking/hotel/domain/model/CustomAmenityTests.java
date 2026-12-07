@@ -42,12 +42,25 @@ class CustomAmenityTests {
   }
 
   @Test
-  void shouldRejectBlankOrOversizedNamesWhenCreated() {
+  @DisplayName("Tên tiện ích chỉ chứa khoảng trắng bị từ chối")
+  void shouldRejectAmenityWhenNameIsBlank() {
+    // Given
+    String name = "  ";
+
+    // When / Then
     assertThrows(
-        HotelException.class, () -> CustomAmenity.create(id, hotelId, null, "  ", null, now));
+        HotelException.class, () -> CustomAmenity.create(id, hotelId, null, name, null, now));
+  }
+
+  @Test
+  @DisplayName("Tên tiện ích vượt 100 ký tự bị từ chối")
+  void shouldRejectAmenityWhenNameExceedsLimit() {
+    // Given
+    String name = "x".repeat(101);
+
+    // When / Then
     assertThrows(
-        HotelException.class,
-        () -> CustomAmenity.create(id, hotelId, null, "x".repeat(101), null, now));
+        HotelException.class, () -> CustomAmenity.create(id, hotelId, null, name, null, now));
   }
 
   @Test

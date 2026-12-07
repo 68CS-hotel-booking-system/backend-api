@@ -2,6 +2,7 @@ package com.team.hotelbooking.identity.domain.model;
 
 import com.team.hotelbooking.identity.domain.exception.IdentityErrorCode;
 import com.team.hotelbooking.identity.domain.exception.IdentityException;
+import com.team.hotelbooking.identity.domain.service.PhoneNumberPolicy;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
@@ -76,26 +77,30 @@ public record User(
   }
 
   public static String normalizePhone(String raw) {
-    if (raw == null) {
-      throw IdentityException.invalid("Số điện thoại không được để trống.");
+    return PhoneNumberPolicy.normalize(raw);
+  }
+
+  public User updateProfile(String fullName, String phone, Instant now) {
+    String name = fullName == null ? "" : fullName.trim();
+    if (name.isBlank() || name.length() > 100) {
+      throw IdentityException.invalid("Họ tên phải có từ 1 đến 100 ký tự.");
     }
-
-    String phone = raw.replaceAll("[\\s().-]", "");
-
-    if (phone.startsWith("00")) {
-      phone = "+" + phone.substring(2);
-    } else if (phone.startsWith("0")) {
-      if (!phone.matches("0[0-9]{9,10}")) {
-        throw IdentityException.invalid("Số điện thoại Việt Nam không hợp lệ.");
-      }
-      phone = "+84" + phone.substring(1);
+    if (phone == null || phone.length() > 30) {
+      throw IdentityException.invalid("Số điện thoại phải có từ 1 đến 30 ký tự.");
     }
-
-    if (!phone.matches("\\+[1-9][0-9]{7,14}")) {
-      throw IdentityException.invalid("Số điện thoại phải có mã quốc gia hợp lệ.");
-    }
-
-    return phone;
+    return new User(
+        id,
+        email,
+        passwordHash,
+        name,
+        normalizePhone(phone),
+        status,
+        emailVerifiedAt,
+        roles,
+        createdAt,
+        now,
+        authVersion,
+        version);
   }
 
   public User verifyEmail(Instant now) {

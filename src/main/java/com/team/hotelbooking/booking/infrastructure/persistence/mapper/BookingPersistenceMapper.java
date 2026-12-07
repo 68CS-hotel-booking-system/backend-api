@@ -20,6 +20,7 @@ public class BookingPersistenceMapper {
     BookingJpaEntity entity = new BookingJpaEntity();
     entity.setId(domain.id());
     entity.setBookingCode(domain.bookingCode());
+    entity.setIdempotencyKey(domain.idempotencyKey());
     entity.setCustomerId(domain.customerId());
     entity.setHotelId(domain.hotelId());
     entity.setBookerNameSnapshot(domain.booker().fullName());
@@ -49,6 +50,12 @@ public class BookingPersistenceMapper {
     entity.setDiscountAmount(domain.discountAmount());
     entity.setTotalAmount(domain.totalAmount());
     entity.setExpiresAt(domain.expiresAt());
+    entity.setCancellationPolicySnapshot(domain.cancellationPolicySnapshot());
+    entity.setFreeCancellationUntil(domain.freeCancellationUntil());
+    entity.setPartialRefundUntil(domain.partialRefundUntil());
+    entity.setPartialRefundPercent((short) domain.partialRefundPercent());
+    entity.setCancellationFeeAmount(domain.cancellationFeeAmount());
+    entity.setRefundAmountSnapshot(domain.refundAmountSnapshot());
     entity.setCreatedAt(domain.createdAt());
     entity.setUpdatedAt(domain.updatedAt());
     entity.setVersion(domain.version());
@@ -157,6 +164,13 @@ public class BookingPersistenceMapper {
         entity.getCreatedAt(),
         entity.getUpdatedAt(),
         entity.getVersion() == null ? 0L : entity.getVersion(),
-        items);
+        items,
+        entity.getIdempotencyKey(),
+        entity.getCancellationPolicySnapshot(),
+        entity.getFreeCancellationUntil(),
+        entity.getPartialRefundUntil(),
+        entity.getPartialRefundPercent(),
+        entity.getCancellationFeeAmount(),
+        entity.getRefundAmountSnapshot());
   }
 }

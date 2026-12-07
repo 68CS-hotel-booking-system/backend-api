@@ -25,7 +25,16 @@ public class PricingHotelAdapter implements PricingHotelPort {
     return hotelDirectory
         .findById(hotelId)
         .filter(HotelDirectory.HotelInfo::active)
-        .map(h -> new HotelPricingSnapshot(h.id(), h.checkInTime(), h.checkOutTime()));
+        .map(
+            h ->
+                new HotelPricingSnapshot(
+                    h.id(),
+                    h.checkInTime(),
+                    h.checkOutTime(),
+                    h.cancellationPolicy(),
+                    h.freeCancellationHours(),
+                    h.partialRefundHours(),
+                    h.partialRefundPercent()));
   }
 
   @Override

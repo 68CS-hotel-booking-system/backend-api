@@ -49,7 +49,10 @@ public class PricingStayQuoteDirectoryAdapter implements StayQuoteDirectory {
                   request.checkOut(),
                   request.expectedCheckInTime(),
                   request.expectedCheckOutTime(),
-                  items));
+                  items,
+                  request.voucherCode()));
+    } catch (com.team.hotelbooking.pricing.voucher.domain.exception.VoucherException ex) {
+      throw new StayQuoteCalculationException(FailureReason.VOUCHER_UNAVAILABLE, ex.getMessage());
     } catch (PricingException ex) {
       throw toCalculationException(ex);
     }
@@ -92,7 +95,11 @@ public class PricingStayQuoteDirectoryAdapter implements StayQuoteDirectory {
                         item.nightlyPrices().stream()
                             .map(np -> new NightlyPriceSnapshot(np.stayDate(), np.unitPrice()))
                             .toList()))
-            .toList());
+            .toList(),
+        result.cancellationPolicy(),
+        result.freeCancellationHours(),
+        result.partialRefundHours(),
+        result.partialRefundPercent());
   }
 
   @Override
