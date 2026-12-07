@@ -664,6 +664,108 @@ class BookingServicesTests {
           TransactionDefinition.PROPAGATION_REQUIRES_NEW,
           startedTransactions.get(1).getPropagationBehavior());
     }
+
+    @Test
+    @DisplayName("Sinh mã đặt phòng 8 ký tự ngẫu nhiên nằm gọn trong VARCHAR(20)")
+    void shouldGenerateHighEntropyBookingCodeWithinColumnLimit() {
+      String code = CreateBookingService.generateBookingCode(clock.instant());
+      assertEquals(20, code.length());
+      org.junit.jupiter.api.Assertions.assertTrue(
+          code.matches("^BK-20261109-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$"),
+          "Unexpected booking code format: " + code);
+    }
+
+    @Test
+    @DisplayName("Tự sinh mã mới và thử lại ở transaction mới khi trùng uq_bookings_booking_code")
+    void shouldRetryInFreshTransactionWhenBookingCodeCollides() {
+      // Given
+      given(accounts.findById(CUSTOMER_ID))
+          .willReturn(
+              Optional.of(
+                  new AccountSnapshot(
+                      CUSTOMER_ID,
+                      "customer@example.com",
+                      "Nguyễn Văn Khách",
+                      true,
+                      true,
+                      Set.of("CUSTOMER"))));
+      given(pricing.calculateQuote(any())).willReturn(sampleQuote());
+
+      List<String> generatedCodes =
+          List.of("BK-20261109-COLLIDE1", "BK-20261109-COLLIDE2", "BK-20261109-UNIQUE03");
+      java.util.concurrent.atomic.AtomicInteger codeIndex =
+          new java.util.concurrent.atomic.AtomicInteger();
+      List<String> attemptedCodes = new java.util.ArrayList<>();
+
+      given(bookings.add(any()))
+          .willAnswer(
+              invocation -> {
+                Booking candidate = invocation.getArgument(0);
+                attemptedCodes.add(candidate.bookingCode());
+                if (attemptedCodes.size() < 3) {
+                  throw new DataIntegrityViolationException(
+                      "ERROR: duplicate key value violates unique constraint \"uq_bookings_booking_code\"");
+                }
+                return candidate;
+              });
+
+      List<Boolean> rolledBackFlags = new java.util.ArrayList<>();
+      PlatformTransactionManager txManager =
+          new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+              return new SimpleTransactionStatus();
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+              rolledBackFlags.add(false);
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+              rolledBackFlags.add(true);
+            }
+          };
+
+      CreateBookingUseCase useCase =
+          new BookingConfig()
+              .createBookingUseCase(
+                  com.team.hotelbooking.booking.application.port.BookingVoucherPort.NONE,
+                  bookings,
+                  accounts,
+                  pricing,
+                  inventory,
+                  org.mockito.Mockito.mock(
+                      com.team.hotelbooking.booking.BookingCommissionCapture.class),
+                  clock,
+                  "PT15M",
+                  txManager,
+                  now -> generatedCodes.get(codeIndex.getAndIncrement()));
+
+      CreateBookingCommand command =
+          new CreateBookingCommand(
+              CUSTOMER_ID,
+              HOTEL_ID,
+              LocalDate.of(2026, 11, 10),
+              LocalDate.of(2026, 11, 12),
+              LocalTime.of(8, 0),
+              LocalTime.of(12, 0),
+              new ContactInput("Nguyễn Văn Đặt", "booker@example.com", "0912345678"),
+              new ContactInput("Trần Thị Ở", "guest@example.com", "0987654321"),
+              List.of(new BookingItemInput(ROOM_TYPE_ID, 1, 2, 1)),
+              2_000_000L,
+              null);
+
+      // When
+      BookingDetailResult created = useCase.execute(command);
+
+      // Then
+      assertEquals("BK-20261109-UNIQUE03", created.bookingCode());
+      assertEquals(generatedCodes, attemptedCodes);
+      assertEquals(List.of(true, true, false), rolledBackFlags);
+      org.mockito.Mockito.verify(inventory, org.mockito.Mockito.times(1)).hold(any());
+    }
   }
 
   @Nested
