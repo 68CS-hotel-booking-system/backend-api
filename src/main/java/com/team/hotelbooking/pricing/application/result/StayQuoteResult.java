@@ -31,6 +31,10 @@ public record StayQuoteResult(
     int partialRefundHours,
     int partialRefundPercent) {
 
+  public StayQuoteResult {
+    items = items == null ? List.of() : List.copyOf(items);
+  }
+
   public StayQuoteResult(
       UUID hotelId,
       LocalDate checkIn,
@@ -91,6 +95,10 @@ public record StayQuoteResult(
       long surchargeAmount,
       long subtotalAmount,
       List<NightlyPriceResult> nightlyPrices) {
+
+    public ItemQuoteResult {
+      nightlyPrices = nightlyPrices == null ? List.of() : List.copyOf(nightlyPrices);
+    }
 
     public static ItemQuoteResult from(StayQuote.ItemQuote item) {
       return new ItemQuoteResult(
