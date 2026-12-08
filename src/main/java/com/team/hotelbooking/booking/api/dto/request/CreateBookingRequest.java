@@ -57,7 +57,10 @@ public record CreateBookingRequest(
           String phone) {
 
     public ContactInput toInput() {
-      return new ContactInput(fullName, email, phone);
+      return new ContactInput(
+          fullName == null ? null : fullName.trim(),
+          email == null ? null : email.trim(),
+          phone == null ? null : phone.trim());
     }
   }
 
