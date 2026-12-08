@@ -499,6 +499,60 @@ class VoucherIntegrationTests {
     toggle.execute(new SetVoucherEnabledCommand(next, hotel, v.id(), false, 0));
   }
 
+  @Test
+  void listsPublicActiveVouchersIncludingHighMinOrderAndExcludesPausedExpiredScheduledExhausted()
+      throws Exception {
+    voucher("LOWMIN", "FIXED", 100000, null, 0, 10);
+    voucher("HIGHMIN", "PERCENT", 15, 500000L, 9000000, 5);
+    var paused = voucher("PAUSED1", "FIXED", 50000, null, 0, 10);
+    toggle.execute(new SetVoucherEnabledCommand(owner, hotel, paused.id(), false, 0));
+    var exhausted = voucher("FULL1", "FIXED", 50000, null, 0, 1);
+    create.execute(command(exhausted.code(), "pub-v-1", 1));
+    vouchers.execute(
+        new CreateVoucherCommand(
+            owner,
+            hotel,
+            "FUTURE1",
+            "Sắp diễn ra",
+            "FIXED",
+            50000,
+            null,
+            0,
+            NOW.plusSeconds(600),
+            NOW.plusSeconds(3600),
+            10));
+    UUID expiredId = UUID.randomUUID();
+    jdbc.update(
+        "INSERT INTO hotel_vouchers(id,hotel_id,code,name,discount_type,discount_value,min_order_amount,starts_at,ends_at,usage_limit,enabled,created_by,created_at,version) VALUES (?,?,?,'Hết hạn','FIXED',50000,0,?,?,10,TRUE,?,now(),0)",
+        expiredId,
+        hotel,
+        "EXPIRED1",
+        java.sql.Timestamp.from(NOW.minusSeconds(7200)),
+        java.sql.Timestamp.from(NOW.minusSeconds(10)),
+        owner);
+
+    var response =
+        mvc.perform(get("/api/v1/hotels/" + hotel + "/vouchers"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var data = tree(response);
+    assertThat(data).hasSize(2);
+    assertThat(data.get(0).path("code").asText()).isEqualTo("LOWMIN");
+    assertThat(data.get(0).path("remainingUses").asLong()).isEqualTo(10L);
+    assertThat(data.get(1).path("code").asText()).isEqualTo("HIGHMIN");
+    assertThat(data.get(1).path("minOrderAmount").asLong()).isEqualTo(9000000L);
+  }
+
+  @Test
+  void rejectsPublicVouchersForInactiveOrMissingHotel() throws Exception {
+    jdbc.update("UPDATE hotels SET status='DRAFT' WHERE id=?", hotel);
+    mvc.perform(get("/api/v1/hotels/" + hotel + "/vouchers")).andExpect(status().isNotFound());
+    mvc.perform(get("/api/v1/hotels/" + UUID.randomUUID() + "/vouchers"))
+        .andExpect(status().isNotFound());
+  }
+
   private VoucherResult voucher(
       String code, String type, long value, Long cap, long min, int limit) {
     return vouchers.execute(

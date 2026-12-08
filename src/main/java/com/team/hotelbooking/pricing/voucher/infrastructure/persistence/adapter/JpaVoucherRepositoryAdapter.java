@@ -55,6 +55,12 @@ public class JpaVoucherRepositoryAdapter implements VoucherRepository {
         VoucherPersistenceMapper::toDomain);
   }
 
+  public List<Voucher> listActiveWindow(UUID hotel, Instant now) {
+    return vouchers.findActiveWindow(hotel, now).stream()
+        .map(VoucherPersistenceMapper::toDomain)
+        .toList();
+  }
+
   public long occupied(UUID id, Instant now) {
     return redemptions.occupied(id, now);
   }
