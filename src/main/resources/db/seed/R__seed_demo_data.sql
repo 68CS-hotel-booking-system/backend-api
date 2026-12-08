@@ -240,3 +240,31 @@ JOIN amenities a
       OR (rt.type_no >= 2 AND a.code IN ('TELEVISION', 'MINIBAR'))
       OR (rt.type_no >= 3 AND a.code = 'BALCONY'))
 ON CONFLICT (room_type_id, amenity_id) DO NOTHING;
+
+-- 9. Hợp đồng hoa hồng ACTIVE cho các khách sạn demo đang ACTIVE để tìm kiếm/đặt phòng chạy được ở profile dev.
+INSERT INTO hotel_contracts (id, contract_code, hotel_id, owner_user_id, commission_rate,
+                             commission_basis, starts_at, ends_at, status, created_by_user_id,
+                             has_been_activated, created_at, updated_at)
+SELECT md5('demo-contract:' || h.id)::uuid,
+       'DEMO-CTR-' || substr(h.id::text, 33, 4),
+       h.id,
+       h.owner_user_id,
+       10.00,
+       'AFTER_DISCOUNT'::commission_basis__t,
+       '2026-01-01T00:00:00Z'::timestamptz,
+       '2028-01-01T00:00:00Z'::timestamptz,
+       'ACTIVE'::hotel_contract_status__t,
+       h.owner_user_id,
+       true,
+       '2026-11-01T00:00:00Z'::timestamptz,
+       '2026-11-01T00:00:00Z'::timestamptz
+FROM hotels h
+WHERE h.id::text LIKE 'de0000b0-0000-4000-8000-0000000000%'
+  AND h.status = 'ACTIVE'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM hotel_contracts c
+      WHERE c.hotel_id = h.id
+        AND c.status = 'ACTIVE'
+  )
+ON CONFLICT (id) DO NOTHING;
