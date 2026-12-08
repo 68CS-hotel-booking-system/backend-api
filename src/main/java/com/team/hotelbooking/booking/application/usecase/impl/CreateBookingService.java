@@ -160,6 +160,7 @@ public final class CreateBookingService implements CreateBookingUseCase {
       throw new BookingException(BookingErrorCode.PRICE_CHANGED);
     }
 
+    // Tạo ID, thời điểm và hạn giữ
     UUID bookingId = UUID.randomUUID();
     Instant now = clock.instant();
     Instant expiresAt = now.plus(holdTtl);

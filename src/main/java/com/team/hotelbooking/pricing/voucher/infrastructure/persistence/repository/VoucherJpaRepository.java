@@ -2,6 +2,7 @@ package com.team.hotelbooking.pricing.voucher.infrastructure.persistence.reposit
 
 import com.team.hotelbooking.pricing.voucher.infrastructure.persistence.entity.VoucherJpaEntity;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.*;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.repository.*;
@@ -19,6 +20,11 @@ public interface VoucherJpaRepository extends JpaRepository<VoucherJpaEntity, UU
   Optional<VoucherJpaEntity> lockId(@Param("id") UUID id);
 
   Page<VoucherJpaEntity> findByHotelId(UUID hotel, Pageable page);
+
+  @Query(
+      "select v from VoucherJpaEntity v where v.hotelId=:hotel and v.enabled=true "
+          + "and v.startsAt<=:now and v.endsAt>:now order by v.minOrderAmount asc, v.endsAt asc, v.id asc")
+  List<VoucherJpaEntity> findActiveWindow(@Param("hotel") UUID hotel, @Param("now") Instant now);
 
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query(
