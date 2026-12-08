@@ -24,6 +24,10 @@ public record VnpayProperties(
 
   @ConstructorBinding
   public VnpayProperties {
+    tmnCode = tmnCode == null ? null : tmnCode.trim();
+    paymentUrl = paymentUrl == null ? null : paymentUrl.trim();
+    returnUrl = returnUrl == null ? null : returnUrl.trim();
+    apiUrl = apiUrl == null ? null : apiUrl.trim();
     if (apiUrl == null || apiUrl.isBlank()) {
       apiUrl = DEFAULT_API_URL;
     }
