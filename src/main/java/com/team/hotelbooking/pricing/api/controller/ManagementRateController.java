@@ -39,7 +39,7 @@ public class ManagementRateController {
   private final SetRoomRatesUseCase setRoomRatesUseCase;
 
   @Operation(
-      summary = "[PR01] Tra cứu giá phòng chi tiết theo dải ngày",
+      summary = "Tra cứu giá phòng chi tiết theo dải ngày",
       description =
           "Lấy danh sách giá từng ngày cho loại phòng trong khoảng từ startDate đến endDate (tối đa 90 ngày). "
               + "Nếu ngày nào chưa được thiết lập giá riêng, trường hasRate sẽ mang giá trị false. "
@@ -90,7 +90,7 @@ public class ManagementRateController {
   }
 
   @Operation(
-      summary = "[PR02] Đặt giá phòng một ngày hoặc khoảng ngày",
+      summary = "Đặt giá phòng một ngày hoặc khoảng ngày",
       description =
           "Thiết lập đơn giá phòng mỗi đêm (VND) cho một ngày cụ thể (startDate) hoặc khoảng ngày liên tục [startDate, endDateExclusive). "
               + "Thao tác cập nhật theo lô nguyên tử (atomic batch). Trả về bảng giá chi tiết của các ngày vừa cập nhật.")
