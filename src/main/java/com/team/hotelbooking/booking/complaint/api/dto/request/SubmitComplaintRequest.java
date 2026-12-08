@@ -32,6 +32,11 @@ public record SubmitComplaintRequest(
         @Size(max = 2000, message = "Nội dung khiếu nại tối đa 2000 ký tự.")
         String content) {
 
+  public SubmitComplaintRequest {
+    category = category == null ? null : category.trim();
+    content = content == null ? null : content.trim();
+  }
+
   public Complaint.Category categoryValue() {
     return Complaint.Category.valueOf(category);
   }
