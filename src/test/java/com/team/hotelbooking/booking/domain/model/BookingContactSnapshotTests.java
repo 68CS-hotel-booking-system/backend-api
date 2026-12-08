@@ -23,16 +23,19 @@ class BookingContactSnapshotTests {
       // Given / When
       ContactSnapshot vnLocal =
           ContactSnapshot.create("Nguyễn Văn A", "a@example.com", "0901234567", "người ở");
+      ContactSnapshot vnLandline =
+          ContactSnapshot.create("Nguyễn Văn C", "c@example.com", "024 1234 5678", "người ở");
       ContactSnapshot intl =
-          ContactSnapshot.create("Nguyễn Văn B", "b@example.com", "+84901234567", "người ở");
+          ContactSnapshot.create("Nguyễn Văn B", "b@example.com", "+84-901-234-567", "người ở");
 
       // Then
       assertThat(vnLocal.phone()).isEqualTo("0901234567");
-      assertThat(intl.phone()).isEqualTo("+84901234567");
+      assertThat(vnLandline.phone()).isEqualTo("024 1234 5678");
+      assertThat(intl.phone()).isEqualTo("+84-901-234-567");
     }
 
     @Test
-    @DisplayName("Từ chối số điện thoại quá ngắn hoặc sai định dạng như 12345")
+    @DisplayName("Từ chối số điện thoại quá ngắn, quá dài hoặc sai định dạng")
     void shouldRejectInvalidPhoneNumberWhenFormatIsInvalid() {
       // Given / When / Then
       assertThatThrownBy(
@@ -43,6 +46,32 @@ class BookingContactSnapshotTests {
 
       assertThatThrownBy(
               () -> ContactSnapshot.create("QA Customer", "qa@hotel.test", "abc1234567", "người ở"))
+          .isInstanceOf(BookingException.class)
+          .extracting(ex -> ((BookingException) ex).code())
+          .isEqualTo(BookingErrorCode.VALIDATION_FAILED);
+
+      assertThatThrownBy(
+              () ->
+                  ContactSnapshot.create(
+                      "QA Customer", "qa@hotel.test", "+849012345678901234567", "người ở"))
+          .isInstanceOf(BookingException.class)
+          .extracting(ex -> ((BookingException) ex).code())
+          .isEqualTo(BookingErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    @DisplayName("Từ chối họ tên rỗng hoặc email thiếu ký tự @")
+    void shouldRejectInvalidNameOrEmail() {
+      // Given / When / Then
+      assertThatThrownBy(
+              () -> ContactSnapshot.create("   ", "qa@hotel.test", "0901234567", "người đặt"))
+          .isInstanceOf(BookingException.class)
+          .extracting(ex -> ((BookingException) ex).code())
+          .isEqualTo(BookingErrorCode.VALIDATION_FAILED);
+
+      assertThatThrownBy(
+              () ->
+                  ContactSnapshot.create("QA Customer", "invalid-email", "0901234567", "người đặt"))
           .isInstanceOf(BookingException.class)
           .extracting(ex -> ((BookingException) ex).code())
           .isEqualTo(BookingErrorCode.VALIDATION_FAILED);
