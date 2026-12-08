@@ -50,6 +50,9 @@ public record CreateHotelRequest(
     @NotNull(message = "Giờ trả phòng không được để trống.") LocalTime checkOutTime) {
 
   public CreateHotelRequest {
+    name = name == null ? null : name.trim();
+    description = description == null ? null : description.trim();
+    address = address == null ? null : address.trim();
     contactPhone = contactPhone == null || contactPhone.isBlank() ? null : contactPhone.trim();
     contactEmail = contactEmail == null || contactEmail.isBlank() ? null : contactEmail.trim();
     latitude = latitude == null ? null : latitude.stripTrailingZeros();
