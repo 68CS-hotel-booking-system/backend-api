@@ -160,15 +160,28 @@ public record Refund(
   }
 
   public Refund process(Status next, String reference, String response, Instant now) {
-    String text = response == null ? "" : response.trim();
+    String rawText = response == null ? "" : response.trim();
     String ref = reference == null ? "" : reference.trim();
-    if (text.isEmpty() || text.length() > 1000 || ref.length() > 100)
+    if (rawText.length() > 1000 || ref.length() > 100)
       throw new FinanceException(FinanceErrorCode.INVALID_REFUND);
-    if (!(status == Status.PENDING && next == Status.PROCESSING
+    if (!(status == Status.PENDING && (next == Status.PROCESSING || next == Status.COMPLETED)
         || status == Status.PROCESSING && next == Status.COMPLETED))
       throw new FinanceException(FinanceErrorCode.INVALID_REFUND_TRANSITION);
-    if (next == Status.COMPLETED && ref.isEmpty())
-      throw new FinanceException(FinanceErrorCode.INVALID_REFUND);
+    String text =
+        !rawText.isEmpty()
+            ? rawText
+            : next == Status.COMPLETED
+                ? "Admin đã xác nhận hoàn tiền."
+                : "Admin đã tiếp nhận xử lý hoàn tiền.";
+    String resolvedRef =
+        next == Status.COMPLETED
+            ? (ref.isEmpty()
+                ? "MANUAL-"
+                    + bookingCode
+                    + "-"
+                    + id.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT)
+                : ref)
+            : null;
     return new Refund(
         id,
         paymentId,
@@ -184,7 +197,7 @@ public record Refund(
         reason,
         customerNote,
         next,
-        next == Status.COMPLETED ? ref : null,
+        resolvedRef,
         text,
         refundChannel,
         originalTransactionNo,
