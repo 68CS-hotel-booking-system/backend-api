@@ -109,9 +109,12 @@ public class CancelBookingService
               + "% số tiền đã thu về VNPay ban đầu; giữ lại phí hủy "
               + (100 - refundPercent)
               + "%.";
+    } else if ("NON_REFUNDABLE".equals(booking.cancellationPolicySnapshot())) {
+      message =
+          "Đơn thuộc gói Không hoàn tiền. Nếu hủy lúc này, phòng sẽ được giải phóng và không hoàn lại tiền (0 ₫).";
     } else {
       message =
-          "Đơn đã qua mốc hoàn tiền (hoặc thuộc gói Không hoàn tiền). Nếu hủy lúc này, hệ thống sẽ hoàn 0 ₫ và giữ toàn bộ số tiền đã thanh toán.";
+          "Đơn đã qua mốc hoàn tiền của khách sạn. Nếu hủy lúc này, phòng sẽ được giải phóng và không hoàn lại tiền (0 ₫).";
     }
     return new com.team.hotelbooking.booking.application.result.CancellationQuoteResult(
         allowed,
