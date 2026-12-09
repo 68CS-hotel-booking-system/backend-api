@@ -166,6 +166,45 @@ class BookingControllerResponseTests {
   @DisplayName("POST /api/v1/bookings")
   class CreateBookingApiTests {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"quantity", "items", "null"})
+    @DisplayName("Trả 400 và không tạo đơn khi yêu cầu nhiều phòng hoặc hạng mục null")
+    void shouldRejectInvalidSingleRoomPayloadBeforeCreatingBooking(String invalidField)
+        throws Exception {
+      // Given
+      List<BookingItemRequest> items =
+          switch (invalidField) {
+            case "quantity" -> List.of(new BookingItemRequest(ROOM_TYPE_ID, 2, 2, 0));
+            case "items" ->
+                List.of(
+                    new BookingItemRequest(ROOM_TYPE_ID, 1, 1, 0),
+                    new BookingItemRequest(ROOM_TYPE_ID, 1, 1, 0));
+            default -> java.util.Collections.singletonList(null);
+          };
+      var request =
+          new CreateBookingRequest(
+              HOTEL_ID,
+              LocalDate.of(2026, 11, 10),
+              LocalDate.of(2026, 11, 12),
+              null,
+              null,
+              new ContactRequest("Khách đặt", "booker@example.com", "0912345678"),
+              null,
+              items,
+              null);
+
+      // When / Then
+      mvc.perform(
+              post("/api/v1/bookings")
+                  .principal(PRINCIPAL)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(jsonMapper.writeValueAsString(request)))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+          .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+      org.mockito.Mockito.verifyNoInteractions(createBookingUseCase);
+    }
+
     @Test
     @DisplayName(
         "Trả về 201 Created cùng chi tiết đơn, người đặt/người ở và thông tin bàn giao thanh toán")

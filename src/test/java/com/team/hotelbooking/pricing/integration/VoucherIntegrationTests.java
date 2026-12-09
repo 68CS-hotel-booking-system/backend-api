@@ -437,13 +437,25 @@ class VoucherIntegrationTests {
   }
 
   @Test
-  @DisplayName("Giữ bốn phòng khi chỉ có ba làm rollback booking và lượt voucher")
+  @DisplayName("Đặt một phòng khi toàn bộ phòng bị chặn làm rollback booking và lượt voucher")
   void shouldRollBackVoucherAndBookingWhenInventoryIsInsufficient() {
     // Given
     var v = voucher("SAVE10", "PERCENT", 10, null, 0, 5);
+    var request = command("SAVE10", null, 1);
+    jdbc.update(
+        """
+        INSERT INTO room_blocks
+          (hotel_id, room_type_id, room_id, start_date, end_date, reason, created_by_user_id)
+        SELECT hotel_id, room_type_id, id, ?, ?, 'Bảo trì toàn bộ phòng', ?
+        FROM rooms WHERE room_type_id = ?
+        """,
+        request.checkIn(),
+        request.checkOut().minusDays(1),
+        owner,
+        roomType);
 
     // When / Then
-    assertThatThrownBy(() -> create.execute(command("SAVE10", null, 4)))
+    assertThatThrownBy(() -> create.execute(request))
         .isInstanceOfSatisfying(
             InventoryException.class,
             error -> assertThat(error.code()).isEqualTo(InventoryErrorCode.INSUFFICIENT_INVENTORY));

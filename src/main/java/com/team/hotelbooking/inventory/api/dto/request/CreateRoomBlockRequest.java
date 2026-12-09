@@ -20,6 +20,10 @@ public record CreateRoomBlockRequest(
         @Size(max = 255, message = "Lý do chặn phòng tối đa 255 ký tự.")
         String reason) {
 
+  public CreateRoomBlockRequest {
+    reason = reason == null ? null : reason.trim();
+  }
+
   public CreateRoomBlockCommand toCommand(UUID actorId, UUID hotelId) {
     return new CreateRoomBlockCommand(actorId, hotelId, roomId, startDate, endDate, reason);
   }

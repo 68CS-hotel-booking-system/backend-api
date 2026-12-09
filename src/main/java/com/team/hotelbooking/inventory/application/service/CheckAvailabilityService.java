@@ -28,7 +28,18 @@ public class CheckAvailabilityService implements CheckAvailabilityUseCase {
 
   @Override
   public CheckAvailabilityResult execute(CheckAvailabilityQuery query) {
+    if (query == null || query.hotelId() == null) {
+      throw InventoryException.invalidSearchCriteria("Thông tin tra cứu phòng không hợp lệ.");
+    }
     validateDates(query.checkInDate(), query.checkOutDate());
+    if (query.quantity() != null && query.quantity() != 1) {
+      throw InventoryException.invalidSearchCriteria("Mỗi lần tra cứu chỉ được chọn một phòng.");
+    }
+    if ((query.adults() != null && query.adults() < 1)
+        || (query.children() != null && query.children() < 0)) {
+      throw InventoryException.invalidSearchCriteria(
+          "Số lượng người lớn hoặc trẻ em không hợp lệ.");
+    }
 
     HotelCatalogPort.HotelSummary hotel =
         hotelCatalogPort
@@ -42,12 +53,9 @@ public class CheckAvailabilityService implements CheckAvailabilityUseCase {
     }
 
     int totalNights = (int) ChronoUnit.DAYS.between(query.checkInDate(), query.checkOutDate());
-    int requestedQuantity =
-        (query.quantity() != null && query.quantity() > 0) ? query.quantity() : 1;
-    int requestedAdults = (query.adults() != null && query.adults() > 0) ? query.adults() : 1;
-    int requestedChildren =
-        (query.children() != null && query.children() >= 0) ? query.children() : 0;
-    int totalGuests = requestedAdults + requestedChildren;
+    int requestedAdults = query.adults() != null ? query.adults() : 1;
+    int requestedChildren = query.children() != null ? query.children() : 0;
+    long totalGuests = (long) requestedAdults + requestedChildren;
 
     List<HotelCatalogPort.RoomTypeSummary> roomTypes =
         hotelCatalogPort.findActiveRoomTypes(query.hotelId());
@@ -55,7 +63,9 @@ public class CheckAvailabilityService implements CheckAvailabilityUseCase {
     List<RoomTypeAvailability> availabilityList = new ArrayList<>();
 
     for (HotelCatalogPort.RoomTypeSummary rt : roomTypes) {
-      if (rt.maxOccupancy() < totalGuests || rt.maxAdults() < requestedAdults) {
+      if (rt.maxOccupancy() < totalGuests
+          || rt.maxAdults() < requestedAdults
+          || rt.maxChildren() < requestedChildren) {
         continue;
       }
 
@@ -83,7 +93,7 @@ public class CheckAvailabilityService implements CheckAvailabilityUseCase {
       }
 
       int effectiveAvailableQty = hasValidRateForAllNights ? availableQty : 0;
-      boolean isAvailable = hasValidRateForAllNights && availableQty >= requestedQuantity;
+      boolean isAvailable = hasValidRateForAllNights && availableQty >= 1;
       Long pricePerNight =
           hasValidRateForAllNights
               ? (totalNights > 0 ? (totalEstimatedPrice / totalNights) : totalEstimatedPrice)
@@ -119,6 +129,9 @@ public class CheckAvailabilityService implements CheckAvailabilityUseCase {
     LocalDate today = BusinessTime.today(clock);
     if (checkInDate.isBefore(today)) {
       throw InventoryException.invalidDateRange("Ngày nhận phòng không thể ở trong quá khứ.");
+    }
+    if (checkInDate.isBefore(BusinessTime.earliestBookableCheckInDate(clock))) {
+      throw InventoryException.invalidDateRange(BusinessTime.SAME_DAY_CUTOFF_MESSAGE);
     }
 
     if (!checkOutDate.isAfter(checkInDate)) {

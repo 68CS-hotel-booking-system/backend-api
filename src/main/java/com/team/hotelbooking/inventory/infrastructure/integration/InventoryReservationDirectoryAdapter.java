@@ -61,6 +61,7 @@ public class InventoryReservationDirectoryAdapter implements InventoryReservatio
     return Objects.requireNonNull(
         transactionTemplate.execute(
             status -> {
+              // Tìm và kiểm tra khách sạn
               HotelCatalogPort.HotelSummary hotel =
                   hotelCatalogPort
                       .findHotelSummary(request.hotelId())
@@ -73,8 +74,7 @@ public class InventoryReservationDirectoryAdapter implements InventoryReservatio
                 throw InventoryException.hotelNotFound("Khách sạn hiện đang tạm ngừng kinh doanh.");
               }
 
-              // Khóa hàng room_types theo thứ tự UUID tăng dần để chống deadlock và tranh phòng
-              // cuối (IV-08)
+              // Chuẩn bị danh sách hạng phòng và tổng số lượng
               Set<UUID> sortedRoomTypeIds = new TreeSet<>();
               Map<UUID, Integer> requestedQtyByRoomType = new LinkedHashMap<>();
               for (HoldItemRequest item : request.items()) {
@@ -102,6 +102,9 @@ public class InventoryReservationDirectoryAdapter implements InventoryReservatio
               if (request.checkInDate().isBefore(today)) {
                 throw InventoryException.invalidDateRange(
                     "Ngày nhận phòng không thể ở trong quá khứ.");
+              }
+              if (request.checkInDate().isBefore(BusinessTime.earliestBookableCheckInDate(clock))) {
+                throw InventoryException.invalidDateRange(BusinessTime.SAME_DAY_CUTOFF_MESSAGE);
               }
 
               // Kiểm tra chống bấm lặp tạo đơn (idempotency theo bookingId - BK-12)

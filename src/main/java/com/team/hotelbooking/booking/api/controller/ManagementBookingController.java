@@ -40,7 +40,7 @@ public class ManagementBookingController {
   private final PaginationSupport paginationSupport;
 
   @Operation(
-      summary = "[BK04] Xem danh sách đơn đặt phòng của khách sạn",
+      summary = "Xem danh sách đơn đặt phòng của khách sạn",
       description = "Lấy danh sách phân trang các đơn đặt phòng thuộc khách sạn quản lý.")
   @GetMapping
   public ResponseEntity<ApiResponse<PageResponse<BookingSummaryResponse>>> listHotelBookings(
@@ -64,7 +64,7 @@ public class ManagementBookingController {
   }
 
   @Operation(
-      summary = "[BK05] Xem chi tiết đơn đặt phòng của khách sạn",
+      summary = "Xem chi tiết đơn đặt phòng của khách sạn",
       description = "Xem chi tiết đơn đặt phòng thuộc khách sạn quản lý.")
   @GetMapping("/{bookingId}")
   public ResponseEntity<ApiResponse<BookingDetailResponse>> getHotelBookingDetail(

@@ -1,6 +1,7 @@
 package com.team.hotelbooking.booking.infrastructure.config;
 
 import com.team.hotelbooking.booking.BookingCheckoutDirectory;
+import com.team.hotelbooking.booking.application.port.BookingConfirmationEmailQueue;
 import com.team.hotelbooking.booking.application.port.BookingHotelPort;
 import com.team.hotelbooking.booking.application.port.BookingIdentityPort;
 import com.team.hotelbooking.booking.application.port.BookingInventoryPort;
@@ -125,7 +126,8 @@ public class BookingConfig {
       com.team.hotelbooking.booking.BookingCommissionCapture commissions,
       Clock clock,
       @Value("${booking.hold-ttl:PT15M}") String holdTtl,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      BookingConfirmationEmailQueue emails) {
     return createBookingUseCase(
         vouchers,
         bookings,
@@ -136,7 +138,8 @@ public class BookingConfig {
         clock,
         holdTtl,
         transactionManager,
-        CreateBookingService::generateBookingCode);
+        CreateBookingService::generateBookingCode,
+        emails);
   }
 
   public CreateBookingUseCase createBookingUseCase(
@@ -149,7 +152,8 @@ public class BookingConfig {
       Clock clock,
       String holdTtl,
       PlatformTransactionManager transactionManager,
-      Function<Instant, String> bookingCodeGenerator) {
+      Function<Instant, String> bookingCodeGenerator,
+      BookingConfirmationEmailQueue emails) {
     CreateBookingService service =
         new CreateBookingService(
             bookings,
@@ -160,7 +164,8 @@ public class BookingConfig {
             Duration.parse(holdTtl),
             commissions,
             vouchers,
-            bookingCodeGenerator);
+            bookingCodeGenerator,
+            emails);
     TransactionTemplate transaction = new TransactionTemplate(transactionManager);
     TransactionTemplate replayLookupTransaction = new TransactionTemplate(transactionManager);
     replayLookupTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);

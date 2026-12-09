@@ -224,6 +224,9 @@ public final class SearchHotelsService implements SearchHotelsUseCase {
     if (checkIn.isBefore(BusinessTime.today(clock))) {
       throw InventoryException.invalidDateRange("Ngày nhận phòng không thể ở trong quá khứ.");
     }
+    if (checkIn.isBefore(BusinessTime.earliestBookableCheckInDate(clock))) {
+      throw InventoryException.invalidDateRange(BusinessTime.SAME_DAY_CUTOFF_MESSAGE);
+    }
     if (!checkOut.isAfter(checkIn)) {
       throw InventoryException.invalidDateRange(
           "Ngày trả phòng phải sau ngày nhận phòng tối thiểu 1 đêm.");
