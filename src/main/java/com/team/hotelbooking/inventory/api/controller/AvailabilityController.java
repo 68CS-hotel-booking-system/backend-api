@@ -33,7 +33,7 @@ public class AvailabilityController {
   private final CheckAvailabilityUseCase checkAvailabilityUseCase;
 
   @Operation(
-      summary = "[IV01] Tra cứu tình trạng phòng trống và báo giá ước tính",
+      summary = "Tra cứu tình trạng phòng trống và báo giá ước tính",
       description =
           "Tính toán số lượng phòng khả dụng theo từng đêm trong khoảng lưu trú [checkIn, checkOut) "
               + "dựa trên tổng số phòng vật lý trừ đi số phòng bị chặn (room_blocks), đang giữ (held) và đã xác nhận (confirmed).")
