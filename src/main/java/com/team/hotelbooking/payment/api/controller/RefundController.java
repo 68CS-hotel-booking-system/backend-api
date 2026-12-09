@@ -69,7 +69,7 @@ public class RefundController {
   public record ActionRequest(
       @NotNull Refund.Status status,
       @Size(max = 100) String reference,
-      @NotBlank @Size(max = 1000) String note,
+      @Size(max = 1000) String note,
       @NotNull @Min(0) Long expectedVersion) {}
 
   @PostMapping("/api/v1/admin/refunds/{id}/actions")
