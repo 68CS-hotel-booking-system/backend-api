@@ -2,6 +2,7 @@ package com.team.hotelbooking.inventory.api.dto.request;
 
 import com.team.hotelbooking.inventory.application.command.CheckAvailabilityQuery;
 import io.swagger.v3.oas.annotations.Parameter;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
@@ -23,8 +24,9 @@ public record CheckAvailabilityRequest(
     @Parameter(description = "Số lượng trẻ em (mặc định: 0)")
         @Min(value = 0, message = "Số lượng trẻ em không được âm.")
         Integer children,
-    @Parameter(description = "Số lượng phòng cần đặt (mặc định: 1)")
+    @Parameter(description = "Số lượng phòng cần đặt, chỉ chấp nhận 1 (mặc định: 1)")
         @Min(value = 1, message = "Số lượng phòng tối thiểu là 1.")
+        @Max(value = 1, message = "Mỗi lần tra cứu chỉ được chọn một phòng.")
         Integer quantity) {
 
   public CheckAvailabilityRequest {

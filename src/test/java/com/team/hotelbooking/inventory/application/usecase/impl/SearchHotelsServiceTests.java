@@ -363,5 +363,37 @@ class SearchHotelsServiceTests {
                       .isEqualTo(InventoryErrorCode.INVALID_SEARCH_CRITERIA));
       then(catalog).should(never()).findSearchableHotels(any(), any(), any(), any());
     }
+
+    @Test
+    @DisplayName("Từ chối tìm kiếm nhận phòng hôm nay từ 22:00 giờ Việt Nam")
+    void shouldRejectSameDaySearchAt2200Vn() {
+      SearchHotelsService afterCutoffService =
+          new SearchHotelsService(
+              catalog,
+              inventory,
+              pricing,
+              covers,
+              Clock.fixed(Instant.parse("2026-12-09T15:00:00Z"), ZoneOffset.UTC));
+
+      assertThatThrownBy(
+              () ->
+                  afterCutoffService.execute(
+                      query(
+                          LocalDate.of(2026, 12, 9),
+                          LocalDate.of(2026, 12, 10),
+                          1,
+                          null,
+                          null,
+                          null,
+                          0,
+                          20)))
+          .isInstanceOf(InventoryException.class)
+          .satisfies(
+              ex -> {
+                InventoryException err = (InventoryException) ex;
+                assertThat(err.code()).isEqualTo(InventoryErrorCode.INVALID_DATE_RANGE);
+                assertThat(err.getMessage()).contains("22:00");
+              });
+    }
   }
 }

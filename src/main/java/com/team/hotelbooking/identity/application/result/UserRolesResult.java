@@ -6,6 +6,6 @@ import java.util.UUID;
 public record UserRolesResult(UUID userId, List<String> roles) {
 
   public UserRolesResult {
-    roles = List.copyOf(roles);
+    roles = roles == null ? List.of() : List.copyOf(roles);
   }
 }

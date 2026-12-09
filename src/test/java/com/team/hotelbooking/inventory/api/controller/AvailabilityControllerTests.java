@@ -11,6 +11,7 @@ import com.team.hotelbooking.inventory.application.result.CheckAvailabilityResul
 import com.team.hotelbooking.inventory.application.result.RoomTypeAvailabilityResult;
 import com.team.hotelbooking.inventory.application.usecase.CheckAvailabilityUseCase;
 import com.team.hotelbooking.inventory.domain.exception.InventoryException;
+import com.team.hotelbooking.shared.web.GlobalExceptionHandler;
 import com.team.hotelbooking.shared.web.ProblemDetailFactory;
 import java.time.LocalDate;
 import java.util.List;
@@ -37,13 +38,33 @@ class AvailabilityControllerTests {
   void setUp() {
     mvc =
         MockMvcBuilders.standaloneSetup(new AvailabilityController(checkAvailabilityUseCase))
-            .setControllerAdvice(new InventoryExceptionHandler(new ProblemDetailFactory()))
+            .setControllerAdvice(
+                new InventoryExceptionHandler(new ProblemDetailFactory()),
+                new GlobalExceptionHandler(new ProblemDetailFactory()))
             .build();
   }
 
   @Nested
   @DisplayName("GET /api/v1/hotels/{hotelId}/availability")
   class GetHotelAvailabilityTests {
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 0, 2})
+    @DisplayName("Trả 400 khi tra cứu số phòng khác một")
+    void shouldRejectAvailabilityWhenQuantityIsNotOne(int quantity) throws Exception {
+      // Given
+      LocalDate checkIn = LocalDate.of(2026, 11, 10);
+
+      // When / Then
+      mvc.perform(
+              get("/api/v1/hotels/{hotelId}/availability", UUID.randomUUID())
+                  .param("checkInDate", checkIn.toString())
+                  .param("checkOutDate", checkIn.plusDays(2).toString())
+                  .param("quantity", String.valueOf(quantity)))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+      org.mockito.Mockito.verifyNoInteractions(checkAvailabilityUseCase);
+    }
 
     @Test
     @DisplayName("Nên trả về 200 và danh sách phòng trống khi tra cứu thành công")

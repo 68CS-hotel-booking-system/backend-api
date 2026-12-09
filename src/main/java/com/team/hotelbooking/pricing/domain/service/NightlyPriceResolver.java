@@ -3,6 +3,7 @@ package com.team.hotelbooking.pricing.domain.service;
 import com.team.hotelbooking.pricing.domain.exception.PricingException;
 import com.team.hotelbooking.pricing.domain.model.PriceSource;
 import com.team.hotelbooking.pricing.domain.model.StayQuote.NightlyPrice;
+import com.team.hotelbooking.shared.time.BusinessTime;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -36,12 +37,21 @@ public final class NightlyPriceResolver {
   public record EffectivePrice(Long amount, PriceSource source) {}
 
   public static void validateStay(LocalDate checkIn, LocalDate checkOut, LocalDate today) {
+    validateStay(checkIn, checkOut, today, today);
+  }
+
+  public static void validateStay(
+      LocalDate checkIn, LocalDate checkOut, LocalDate today, LocalDate earliestCheckIn) {
     if (checkIn == null || checkOut == null) {
       throw PricingException.invalidDateRange("Ngày nhận và trả phòng không được để trống.");
     }
 
     if (checkIn.isBefore(today)) {
       throw PricingException.invalidDateRange("Ngày nhận phòng không được ở trong quá khứ.");
+    }
+
+    if (earliestCheckIn != null && checkIn.isBefore(earliestCheckIn)) {
+      throw PricingException.invalidDateRange(BusinessTime.SAME_DAY_CUTOFF_MESSAGE);
     }
 
     if (!checkOut.isAfter(checkIn)) {

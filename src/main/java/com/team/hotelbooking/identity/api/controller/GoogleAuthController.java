@@ -72,7 +72,13 @@ public class GoogleAuthController {
                 "Đăng nhập bằng Google thành công.", LoginResponse.from(login, false)));
   }
 
-  public record GoogleChallenge(String clientId, String nonce) {}
+  public record GoogleChallenge(String clientId, String nonce) {
+
+    @Override
+    public String toString() {
+      return "GoogleChallenge[clientId=" + clientId + ", nonce=REDACTED]";
+    }
+  }
 
   public record GoogleSignInRequest(
       @NotBlank @Size(max = 8192) String credential,
