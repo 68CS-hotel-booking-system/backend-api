@@ -149,6 +149,10 @@ public record Booking(
   }
 
   public record ContactSnapshot(String fullName, String email, String phone) {
+    private static final Pattern ALLOWED_PHONE_CHARS = Pattern.compile("^[+0-9 ().-]+$");
+    private static final Pattern INTERNATIONAL_PHONE = Pattern.compile("^\\+[1-9][0-9]{7,14}$");
+    private static final Pattern LOCAL_VN_PHONE = Pattern.compile("^0[2-9][0-9]{8,9}$");
+
     public static ContactSnapshot create(
         String fullName, String email, String phone, String roleLabel) {
       String normalizedName = fullName == null ? "" : fullName.trim();
@@ -171,6 +175,16 @@ public record Booking(
         throw new BookingException(
             BookingErrorCode.VALIDATION_FAILED,
             "Số điện thoại " + roleLabel + " phải có từ 1 đến 20 ký tự.");
+      }
+      String compactPhone = normalizedPhone.replaceAll("[ ().-]", "");
+      if (!ALLOWED_PHONE_CHARS.matcher(normalizedPhone).matches()
+          || (!INTERNATIONAL_PHONE.matcher(compactPhone).matches()
+              && !LOCAL_VN_PHONE.matcher(compactPhone).matches())) {
+        throw new BookingException(
+            BookingErrorCode.VALIDATION_FAILED,
+            "Số điện thoại "
+                + roleLabel
+                + " không hợp lệ. Vui lòng nhập số Việt Nam (10–11 chữ số) hoặc kèm mã quốc gia (ví dụ +84901234567).");
       }
 
       return new ContactSnapshot(normalizedName, normalizedEmail, normalizedPhone);
