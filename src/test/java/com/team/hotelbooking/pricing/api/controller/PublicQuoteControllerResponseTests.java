@@ -68,6 +68,36 @@ class PublicQuoteControllerResponseTests {
   @DisplayName("POST /api/v1/hotels/{hotelId}/quote")
   class CalculateQuoteApiTests {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"quantity", "items", "null"})
+    @DisplayName("Trả 400 và không tính giá khi yêu cầu nhiều phòng hoặc hạng mục null")
+    void shouldRejectInvalidSingleRoomPayloadBeforeCalculatingQuote(String invalidField)
+        throws Exception {
+      // Given
+      List<QuoteItemRequest> items =
+          switch (invalidField) {
+            case "quantity" -> List.of(new QuoteItemRequest(DELUXE_ID, 2, 2, 0));
+            case "items" ->
+                List.of(
+                    new QuoteItemRequest(DELUXE_ID, 1, 1, 0),
+                    new QuoteItemRequest(DELUXE_ID, 1, 1, 0));
+            default -> java.util.Collections.singletonList(null);
+          };
+      var request =
+          new CalculateStayQuoteRequest(
+              LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 12), null, null, items);
+
+      // When / Then
+      mvc.perform(
+              post(PATH)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(jsonMapper.writeValueAsString(request)))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+          .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+      org.mockito.Mockito.verifyNoInteractions(calculateStayQuoteUseCase);
+    }
+
     @Test
     @DisplayName("Trả về 200 kèm chi tiết ngày/đêm, giờ nhận/trả, tiền phòng và phụ thu khi hợp lệ")
     void shouldReturn200AndQuoteBreakdownWhenRequestIsValid() throws Exception {

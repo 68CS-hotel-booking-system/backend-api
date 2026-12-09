@@ -124,5 +124,21 @@ class NightlyPriceResolverTests {
               PricingException.class,
               error -> assertThat(error.code()).isEqualTo(PricingErrorCode.INVALID_DATE_RANGE));
     }
+
+    @Test
+    @DisplayName("Từ chối đặt nhận phòng hôm nay khi đã qua giờ chốt trong ngày (22:00)")
+    void shouldRejectSameDayWhenPastCutoffAndAllowTomorrow() {
+      LocalDate tomorrow = CHECK_IN.plusDays(1);
+      assertThatThrownBy(
+              () -> NightlyPriceResolver.validateStay(CHECK_IN, tomorrow, CHECK_IN, tomorrow))
+          .isInstanceOfSatisfying(
+              PricingException.class,
+              error -> {
+                assertThat(error.code()).isEqualTo(PricingErrorCode.INVALID_DATE_RANGE);
+                assertThat(error.getMessage()).contains("22:00");
+              });
+
+      NightlyPriceResolver.validateStay(tomorrow, tomorrow.plusDays(1), CHECK_IN, tomorrow);
+    }
   }
 }

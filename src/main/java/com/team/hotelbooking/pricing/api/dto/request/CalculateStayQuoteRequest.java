@@ -3,9 +3,11 @@ package com.team.hotelbooking.pricing.api.dto.request;
 import com.team.hotelbooking.pricing.application.command.CalculateStayQuoteQuery;
 import com.team.hotelbooking.pricing.application.command.CalculateStayQuoteQuery.QuoteItemInput;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -17,7 +19,9 @@ public record CalculateStayQuoteRequest(
     LocalTime expectedCheckInTime,
     LocalTime expectedCheckOutTime,
     @NotEmpty(message = "Danh sách hạng mục phòng không được để trống.")
-        List<@Valid QuoteItemRequest> items,
+        @Size(max = 1, message = "Mỗi báo giá chỉ được chọn một hạng phòng.")
+        List<@NotNull(message = "Hạng mục phòng không được để trống.") @Valid QuoteItemRequest>
+            items,
     @jakarta.validation.constraints.Size(max = 30) String voucherCode) {
   public CalculateStayQuoteRequest(
       LocalDate checkIn,
@@ -30,7 +34,9 @@ public record CalculateStayQuoteRequest(
 
   public record QuoteItemRequest(
       @NotNull(message = "Mã loại phòng không được để trống.") UUID roomTypeId,
-      @Min(value = 1, message = "Số lượng phòng phải lớn hơn hoặc bằng 1.") int quantity,
+      @Min(value = 1, message = "Số lượng phòng phải lớn hơn hoặc bằng 1.")
+          @Max(value = 1, message = "Mỗi báo giá chỉ được tính cho một phòng.")
+          int quantity,
       @Min(value = 1, message = "Số lượng người lớn phải lớn hơn hoặc bằng 1.") int adults,
       @Min(value = 0, message = "Số lượng trẻ em không được âm.") int children) {
 
