@@ -50,7 +50,7 @@ public class ManagementRoomTypeController {
   private final ListManagementRoomTypesUseCase listManagementRoomTypesUseCase;
 
   // HT17 bỏ @PreAuthorize cấp class, nên đặt lại quyền của HT15 trên chính method này.
-  @Operation(summary = "[HT15] Danh sách loại phòng quản lý, gồm cả loại ngừng bán")
+  @Operation(summary = "Danh sách loại phòng quản lý, gồm cả loại ngừng bán")
   @GetMapping
   @PreAuthorize("isAuthenticated()")
   public ResponseEntity<ApiResponse<List<ListManagementRoomTypesResponse>>> listRoomTypes(
@@ -92,7 +92,7 @@ public class ManagementRoomTypeController {
   }
 
   @Operation(
-      summary = "[HT17] Cập nhật thông tin hoặc ngừng bán loại phòng",
+      summary = "Cập nhật thông tin hoặc ngừng bán loại phòng",
       description =
           "Chỉnh sửa một phần thông tin loại phòng (tên, mô tả, sức chứa, giá cơ bản) hoặc cập nhật trạng thái mở bán (active). Chỉ Owner của khách sạn hoặc HOTEL_MANAGER đang hoạt động của đúng khách sạn đó được sửa.")
   @ApiResponses({

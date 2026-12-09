@@ -45,7 +45,7 @@ public class BookingController {
   private final PaginationSupport paginationSupport;
 
   @Operation(
-      summary = "[BK01] Tạo đơn đặt phòng, lưu giá/phụ thu và thông tin người đặt/người ở",
+      summary = "Tạo đơn đặt phòng, lưu giá/phụ thu và thông tin người đặt/người ở",
       description =
           "Tính lại và lưu snapshot ngày/đêm, giờ nhận/trả, tiền phòng từng đêm, phụ thu, thông tin người đặt/người ở và bàn giao kết quả cho thanh toán.")
   @PostMapping
@@ -67,7 +67,7 @@ public class BookingController {
   }
 
   @Operation(
-      summary = "[BK02] Xem danh sách đơn đặt phòng của khách hàng",
+      summary = "Xem danh sách đơn đặt phòng của khách hàng",
       description = "Lấy danh sách phân trang các đơn đặt phòng của tài khoản đang đăng nhập.")
   @GetMapping
   public ResponseEntity<ApiResponse<PageResponse<BookingSummaryResponse>>> listBookings(
@@ -89,7 +89,7 @@ public class BookingController {
   }
 
   @Operation(
-      summary = "[BK03] Xem chi tiết đơn đặt phòng của khách hàng",
+      summary = "Xem chi tiết đơn đặt phòng của khách hàng",
       description =
           "Xem chi tiết ngày/đêm, giờ nhận/trả, giá từng đêm, phụ thu, người đặt/người ở và dữ liệu bàn giao thanh toán.")
   @GetMapping("/{bookingId}")

@@ -55,7 +55,7 @@ public class ManagementRoomController {
   private final PaginationSupport paginationSupport;
 
   // HT21 bỏ @PreAuthorize cấp class, nên đặt lại quyền của HT19 trên chính method này.
-  @Operation(summary = "[HT19] Danh sách phòng vật lý quản lý, có phân trang và lọc roomTypeId")
+  @Operation(summary = "Danh sách phòng vật lý quản lý, có phân trang và lọc roomTypeId")
   @GetMapping
   @PreAuthorize("isAuthenticated()")
   public ResponseEntity<ApiResponse<PageResponse<ListManagementRoomsResponse>>> listRooms(
@@ -105,7 +105,7 @@ public class ManagementRoomController {
   }
 
   @Operation(
-      summary = "[HT21] Cập nhật thông tin hoặc ngừng sử dụng phòng vật lý",
+      summary = "Cập nhật thông tin hoặc ngừng sử dụng phòng vật lý",
       description =
           "Chỉnh sửa số phòng, tầng, trạng thái buồng phòng (ready, cleaning, maintenance) hoặc ngừng sử dụng phòng (active=false). Chỉ Owner của khách sạn hoặc HOTEL_MANAGER đang hoạt động của đúng khách sạn đó được sửa.")
   @ApiResponses({

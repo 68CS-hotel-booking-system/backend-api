@@ -31,7 +31,7 @@ public class PublicQuoteController {
   private final CalculateStayQuoteUseCase calculateStayQuoteUseCase;
 
   @Operation(
-      summary = "[PR03] Báo giá lưu trú chi tiết trước khi đặt phòng",
+      summary = "Báo giá lưu trú chi tiết trước khi đặt phòng",
       description =
           "Báo giá tạm tính theo từng đêm; giờ dự kiến chỉ là ghi chú, không tính phụ thu. Giá và phòng được kiểm tra lại khi đặt.")
   @ApiResponses({
