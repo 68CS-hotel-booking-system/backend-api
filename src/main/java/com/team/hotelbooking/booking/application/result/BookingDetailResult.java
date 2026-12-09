@@ -46,6 +46,10 @@ public record BookingDetailResult(
     long cancellationFeeAmount,
     long refundAmount) {
 
+  public BookingDetailResult {
+    items = items == null ? List.of() : List.copyOf(items);
+  }
+
   public BookingDetailResult(
       UUID id,
       String bookingCode,
@@ -139,6 +143,10 @@ public record BookingDetailResult(
       long surchargeAmount,
       long subtotalAmount,
       List<NightlyPriceResult> nightlyPrices) {
+
+    public BookingItemResult {
+      nightlyPrices = nightlyPrices == null ? List.of() : List.copyOf(nightlyPrices);
+    }
 
     public static BookingItemResult from(Booking.BookingItem item) {
       return new BookingItemResult(

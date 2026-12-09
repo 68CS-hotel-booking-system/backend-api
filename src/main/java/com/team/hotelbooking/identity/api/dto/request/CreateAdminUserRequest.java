@@ -18,5 +18,6 @@ public record CreateAdminUserRequest(
     fullName = fullName == null ? null : fullName.trim();
     email = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
     phone = phone == null ? null : phone.trim();
+    roles = roles == null ? null : List.copyOf(roles);
   }
 }

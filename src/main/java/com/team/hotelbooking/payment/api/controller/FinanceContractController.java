@@ -41,7 +41,7 @@ public class FinanceContractController {
   private final GetContractsUseCase getContractsUseCase;
 
   @Operation(
-      summary = "[FN01] Tra cứu danh sách thỏa thuận hoa hồng của khách sạn",
+      summary = "Tra cứu danh sách thỏa thuận hoa hồng của khách sạn",
       description =
           "Dành cho admin hoặc chủ sở hữu hiện tại tra cứu hợp đồng hoa hồng của khách sạn.")
   @ApiResponses({

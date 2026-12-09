@@ -72,7 +72,7 @@ public class AdminContractController {
   }
 
   @Operation(
-      summary = "[FN02] Tạo hợp đồng hoa hồng khách sạn (Admin)",
+      summary = "Tạo hợp đồng hoa hồng khách sạn (Admin)",
       description =
           "Chỉ ADMIN. Tạo hợp đồng hoa hồng mới với đối tác khách sạn. Mã hợp đồng do hệ thống tự sinh."
               + " Kiểm tra tỷ lệ hoa hồng 0-100%, và không trùng lặp thời gian với hợp"
