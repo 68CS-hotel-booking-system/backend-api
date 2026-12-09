@@ -31,7 +31,9 @@ import com.team.hotelbooking.inventory.application.usecase.MarkNoShowUseCase;
 import com.team.hotelbooking.inventory.application.usecase.UpdateRoomReadinessUseCase;
 import com.team.hotelbooking.inventory.domain.exception.InventoryErrorCode;
 import com.team.hotelbooking.inventory.domain.exception.InventoryException;
+import com.team.hotelbooking.shared.time.BusinessTime;
 import com.team.hotelbooking.support.fixture.BookableContractFixture;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -50,7 +52,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -62,9 +68,20 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(InventoryConcurrencyIntegrationTests.FixedClockConfiguration.class)
 @DisplayName(
     "Kiểm thử tích hợp tồn kho, phân bổ liên tục và chống tranh phòng cuối trên PostgreSQL")
 class InventoryConcurrencyIntegrationTests {
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class FixedClockConfiguration {
+    @Bean
+    @Primary
+    Clock inventoryTestClock() {
+      // Các kịch bản vận hành dùng cùng giờ cố định, trước mốc chặn đặt trong ngày lúc 22:00.
+      return Clock.fixed(Instant.parse("2026-12-09T03:00:00Z"), BusinessTime.ZONE);
+    }
+  }
 
   private static PostgreSQLContainer postgresContainer;
 
@@ -109,6 +126,7 @@ class InventoryConcurrencyIntegrationTests {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private InventoryQueryPort inventoryQueries;
   @Autowired private CreateBookingUseCase createBookingUseCase;
+  @Autowired private Clock clock;
 
   @BeforeEach
   void setUp() {
@@ -193,7 +211,7 @@ class InventoryConcurrencyIntegrationTests {
   @DisplayName("Tạo đơn chốt giá theo đêm và giữ phòng; đơn kế tiếp hết phòng phải rollback")
   void shouldSaveNightlyPricesAndRollbackSecondBookingWhenLastRoomAlreadyHeld() {
     jdbc.update("UPDATE users SET email_verified_at = now() WHERE id = ?", OWNER_ID);
-    LocalDate checkIn = LocalDate.now().plusDays(10);
+    LocalDate checkIn = BusinessTime.today(clock).plusDays(10);
     var command = bookingRequest(checkIn, SINGLE_ROOM_TYPE_ID, 2_400_000L);
 
     var result = createBookingUseCase.execute(command);
@@ -231,9 +249,9 @@ class InventoryConcurrencyIntegrationTests {
     // Given
     int roomCount = 1;
     int contenders = 20;
-    LocalDate checkIn = LocalDate.now().plusDays(10);
+    LocalDate checkIn = BusinessTime.today(clock).plusDays(10);
     LocalDate checkOut = checkIn.plusDays(2);
-    Instant expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES);
+    Instant expiresAt = clock.instant().plus(15, ChronoUnit.MINUTES);
     assertThat(
             jdbc.queryForObject(
                 "SELECT count(*) FROM rooms WHERE room_type_id = ?",
@@ -316,7 +334,7 @@ class InventoryConcurrencyIntegrationTests {
   @DisplayName(
       "Phòng 301 chặn đêm 1, phòng 302 chặn đêm 2 => IV01 báo không còn phòng trống liên tục 2 đêm (IV-13)")
   void shouldReportZeroAvailabilityWhenSplitRoomBlocksPreventContinuousStay() throws Exception {
-    LocalDate night1 = LocalDate.now().plusDays(20);
+    LocalDate night1 = BusinessTime.today(clock).plusDays(20);
     LocalDate night2 = night1.plusDays(1);
     LocalDate checkOut = night1.plusDays(2);
 
@@ -377,7 +395,7 @@ class InventoryConcurrencyIntegrationTests {
   @DisplayName("Gọi release song song nhiều luồng chỉ hoàn trả tồn kho đúng một lần (IV-07)")
   void shouldReleaseInventoryAtMostOnceUnderConcurrentReleaseCalls() throws Exception {
     UUID bookingId = UUID.randomUUID();
-    LocalDate checkIn = LocalDate.now().plusDays(30);
+    LocalDate checkIn = BusinessTime.today(clock).plusDays(30);
     LocalDate checkOut = checkIn.plusDays(3);
 
     inventoryReservationDirectory.hold(
@@ -386,7 +404,7 @@ class InventoryConcurrencyIntegrationTests {
             HOTEL_ID,
             checkIn,
             checkOut,
-            Instant.now().plus(15, ChronoUnit.MINUTES),
+            clock.instant().plus(15, ChronoUnit.MINUTES),
             List.of(new HoldItemRequest(UUID.randomUUID(), SINGLE_ROOM_TYPE_ID, 1))));
 
     int threads = 10;
@@ -424,9 +442,9 @@ class InventoryConcurrencyIntegrationTests {
   @DisplayName(
       "Giữ chỗ (hold) song song với tạo lịch chặn phòng (block) trên 1 phòng duy nhất: chỉ đúng 1 thao tác thành công (IV-08, BL-06)")
   void shouldAllowEitherHoldOrBlockWhenRacingForSingleRoom() throws Exception {
-    LocalDate checkIn = LocalDate.now().plusDays(40);
+    LocalDate checkIn = BusinessTime.today(clock).plusDays(40);
     LocalDate checkOut = checkIn.plusDays(2);
-    Instant expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES);
+    Instant expiresAt = clock.instant().plus(15, ChronoUnit.MINUTES);
 
     ExecutorService pool = Executors.newFixedThreadPool(2);
     CountDownLatch readyLatch = new CountDownLatch(2);
@@ -491,9 +509,9 @@ class InventoryConcurrencyIntegrationTests {
       "Hai lễ tân đồng thời gán cùng phòng 301 cho 2 đơn CONFIRMED chồng lịch: chỉ đúng 1 đơn gán thành công (BK-15, BK-16)")
   void shouldAllowOnlyOneReceptionistToAssignSamePhysicalRoomToOverlappingBookings()
       throws Exception {
-    LocalDate checkIn = LocalDate.now().plusDays(50);
+    LocalDate checkIn = BusinessTime.today(clock).plusDays(50);
     LocalDate checkOut = checkIn.plusDays(2);
-    Instant expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES);
+    Instant expiresAt = clock.instant().plus(15, ChronoUnit.MINUTES);
 
     UUID bookingA = UUID.randomUUID();
     UUID itemA = UUID.randomUUID();
@@ -588,7 +606,7 @@ class InventoryConcurrencyIntegrationTests {
   @DisplayName(
       "Kịch bản vận hành lưu trú: Phòng DIRTY chặn check-in -> Đánh dấu READY -> Check-in -> Check-out tự chuyển DIRTY (BK-08, BK-18, IV-10)")
   void shouldEnforceRoomReadinessAcrossCheckInAndCheckOutLifecycle() {
-    LocalDate checkIn = LocalDate.now();
+    LocalDate checkIn = BusinessTime.today(clock);
     LocalDate checkOut = checkIn.plusDays(2);
     UUID bookingId = UUID.randomUUID();
     UUID itemId = UUID.randomUUID();
@@ -600,7 +618,7 @@ class InventoryConcurrencyIntegrationTests {
             HOTEL_ID,
             checkIn,
             checkOut,
-            Instant.now().plus(15, ChronoUnit.MINUTES),
+            clock.instant().plus(15, ChronoUnit.MINUTES),
             List.of(new HoldItemRequest(itemId, SINGLE_ROOM_TYPE_ID, 1))));
     inventoryReservationDirectory.confirm(bookingId);
 
@@ -671,9 +689,9 @@ class InventoryConcurrencyIntegrationTests {
   @DisplayName(
       "Kịch bản No-show: Đơn quá hạn nhận phòng -> đánh dấu NO_SHOW chỉ hoàn trả đêm tương lai và gọi lặp không hoàn trả lần hai (BK-10, IV-11)")
   void shouldReleaseOnlyFutureNightsOnceWhenMarkedNoShow() {
-    LocalDate yesterday = LocalDate.now().minusDays(1);
-    LocalDate today = LocalDate.now();
-    LocalDate tomorrow = LocalDate.now().plusDays(1);
+    LocalDate yesterday = BusinessTime.today(clock).minusDays(1);
+    LocalDate today = BusinessTime.today(clock);
+    LocalDate tomorrow = BusinessTime.today(clock).plusDays(1);
     UUID bookingId = UUID.randomUUID();
     UUID itemId = UUID.randomUUID();
     insertConfirmedBooking(bookingId, yesterday, tomorrow.plusDays(1));
@@ -721,7 +739,7 @@ class InventoryConcurrencyIntegrationTests {
   @Test
   @DisplayName("Từ chối sửa lịch chặn khi người gọi không thuộc khách sạn")
   void shouldRejectRoomBlockUpdateOutsideHotelScope() throws Exception {
-    LocalDate start = LocalDate.now().plusDays(10);
+    LocalDate start = BusinessTime.today(clock).plusDays(10);
     var block =
         createRoomBlockUseCase.execute(
             new CreateRoomBlockCommand(OWNER_ID, HOTEL_ID, ROOM_101_ID, start, start, "Bảo trì"));
@@ -754,7 +772,7 @@ class InventoryConcurrencyIntegrationTests {
   @Test
   @DisplayName("Gán đơn ngắn phải bảo vệ đủ kỳ ở của đơn dài và rollback khi hết phương án")
   void shouldProtectLongerUnassignedStay() {
-    LocalDate start = LocalDate.now().plusDays(10);
+    LocalDate start = BusinessTime.today(clock).plusDays(10);
     createRoomBlockUseCase.execute(
         new CreateRoomBlockCommand(
             OWNER_ID,
@@ -772,7 +790,7 @@ class InventoryConcurrencyIntegrationTests {
             HOTEL_ID,
             start,
             start.plusDays(2),
-            Instant.now().plusSeconds(900),
+            clock.instant().plusSeconds(900),
             List.of(new HoldItemRequest(UUID.randomUUID(), TWO_ROOM_TYPE_ID, 1))));
     inventoryReservationDirectory.confirm(longBooking);
     inventoryReservationDirectory.hold(
@@ -781,7 +799,7 @@ class InventoryConcurrencyIntegrationTests {
             HOTEL_ID,
             start,
             start.plusDays(1),
-            Instant.now().plusSeconds(900),
+            clock.instant().plusSeconds(900),
             List.of(new HoldItemRequest(shortItem, TWO_ROOM_TYPE_ID, 1))));
     inventoryReservationDirectory.confirm(shortBooking);
     org.assertj.core.api.Assertions.assertThatThrownBy(
@@ -816,7 +834,7 @@ class InventoryConcurrencyIntegrationTests {
   @Test
   @DisplayName("Không tìm thấy booking chính phải rollback toàn bộ thao tác check-in")
   void shouldRollbackWhenBookingStatusCannotBeUpdated() {
-    LocalDate today = LocalDate.now();
+    LocalDate today = BusinessTime.today(clock);
     UUID bookingId = UUID.randomUUID();
     UUID itemId = UUID.randomUUID();
     inventoryReservationDirectory.hold(
@@ -825,7 +843,7 @@ class InventoryConcurrencyIntegrationTests {
             HOTEL_ID,
             today,
             today.plusDays(2),
-            Instant.now().plusSeconds(900),
+            clock.instant().plusSeconds(900),
             List.of(new HoldItemRequest(itemId, SINGLE_ROOM_TYPE_ID, 1))));
     inventoryReservationDirectory.confirm(bookingId);
     assignRoomsUseCase.execute(
