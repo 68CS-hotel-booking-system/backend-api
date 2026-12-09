@@ -141,6 +141,62 @@ class BookingServicesTests {
   @DisplayName("CreateBookingUseCase.execute")
   class CreateBookingTests {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 0, 2})
+    @DisplayName("Từ chối đơn có số lượng khác một trước khi tính giá hoặc giữ phòng")
+    void shouldRejectBookingWhenQuantityIsNotOne(int quantity) {
+      // Given
+      var command =
+          new CreateBookingCommand(
+              CUSTOMER_ID,
+              HOTEL_ID,
+              LocalDate.of(2026, 11, 10),
+              LocalDate.of(2026, 11, 12),
+              null,
+              null,
+              new ContactInput("Khách đặt", "booker@example.com", "0912345678"),
+              null,
+              List.of(new BookingItemInput(ROOM_TYPE_ID, quantity, 2, 0)),
+              null);
+
+      // When
+      BookingException error =
+          assertThrows(BookingException.class, () -> createBookingService.execute(command));
+
+      // Then
+      assertEquals(BookingErrorCode.VALIDATION_FAILED, error.code());
+      org.mockito.Mockito.verifyNoInteractions(accounts, pricing, bookings, inventory);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("Từ chối nhiều hạng mục dù cùng hay khác hạng phòng")
+    void shouldRejectBookingWhenMoreThanOneItemIsRequested(boolean sameRoomType) {
+      // Given
+      var command =
+          new CreateBookingCommand(
+              CUSTOMER_ID,
+              HOTEL_ID,
+              LocalDate.of(2026, 11, 10),
+              LocalDate.of(2026, 11, 12),
+              null,
+              null,
+              new ContactInput("Khách đặt", "booker@example.com", "0912345678"),
+              null,
+              List.of(
+                  new BookingItemInput(ROOM_TYPE_ID, 1, 2, 0),
+                  new BookingItemInput(sameRoomType ? ROOM_TYPE_ID : UUID.randomUUID(), 1, 1, 0)),
+              null);
+
+      // When
+      BookingException error =
+          assertThrows(BookingException.class, () -> createBookingService.execute(command));
+
+      // Then
+      assertEquals(BookingErrorCode.VALIDATION_FAILED, error.code());
+      org.mockito.Mockito.verifyNoInteractions(accounts, pricing, bookings, inventory);
+    }
+
     @Test
     @DisplayName(
         "Lưu đầy đủ ngày/đêm, giờ nhận/trả, tiền phòng, phụ thu, người đặt/người ở và bàn giao thanh toán")
@@ -340,11 +396,10 @@ class BookingServicesTests {
 
     @Test
     @DisplayName(
-        "Gửi lại cùng Idempotency-Key với nhiều loại phòng đảo thứ tự và giờ mặc định null vẫn khớp")
-    void shouldMatchIdempotentReplayWhenItemsReorderedAndExpectedTimesNull() {
+        "Gửi lại đơn một phòng với giờ mặc định tường minh vẫn khớp yêu cầu ban đầu bỏ trống giờ")
+    void shouldMatchIdempotentReplayWhenExpectedTimesAreOmitted() {
       // Given
-      String key = "replay-multi-item_01";
-      UUID secondRoomTypeId = UUID.fromString("40000000-0000-0000-0000-000000000099");
+      String key = "replay-single-room_01";
       given(accounts.findById(CUSTOMER_ID))
           .willReturn(
               Optional.of(
@@ -355,109 +410,74 @@ class BookingServicesTests {
                       true,
                       true,
                       Set.of("CUSTOMER"))));
-      CalculatedStayQuote multiQuote =
+      var base = sampleQuote();
+      var quote =
           new CalculatedStayQuote(
-              HOTEL_ID,
-              LocalDate.of(2026, 11, 10),
-              LocalDate.of(2026, 11, 12),
-              3,
-              2,
-              LocalTime.of(14, 0),
-              LocalTime.of(12, 0),
-              LocalTime.of(14, 0),
-              LocalTime.of(12, 0),
-              "VND",
-              4_000_000L,
-              0L,
-              0L,
-              0L,
-              0L,
-              4_000_000L,
-              0L,
-              4_000_000L,
-              List.of(
-                  new CalculatedItemQuote(
-                      ROOM_TYPE_ID,
-                      "Deluxe King",
-                      1,
-                      2,
-                      0,
-                      0,
-                      2_000_000L,
-                      0L,
-                      0L,
-                      0L,
-                      0L,
-                      2_000_000L,
-                      List.of(
-                          new CalculatedNightlyPrice(LocalDate.of(2026, 11, 10), 1_000_000L),
-                          new CalculatedNightlyPrice(LocalDate.of(2026, 11, 11), 1_000_000L))),
-                  new CalculatedItemQuote(
-                      secondRoomTypeId,
-                      "Suite",
-                      1,
-                      2,
-                      1,
-                      0,
-                      2_000_000L,
-                      0L,
-                      0L,
-                      0L,
-                      0L,
-                      2_000_000L,
-                      List.of(
-                          new CalculatedNightlyPrice(LocalDate.of(2026, 11, 10), 1_000_000L),
-                          new CalculatedNightlyPrice(LocalDate.of(2026, 11, 11), 1_000_000L)))));
-      given(pricing.calculateQuote(any())).willReturn(multiQuote);
-
+              base.hotelId(),
+              base.checkIn(),
+              base.checkOut(),
+              base.days(),
+              base.nights(),
+              base.standardCheckInTime(),
+              base.standardCheckOutTime(),
+              base.standardCheckInTime(),
+              base.standardCheckOutTime(),
+              base.currency(),
+              base.roomSubtotalAmount(),
+              base.earlyCheckInSurchargeAmount(),
+              base.lateCheckOutSurchargeAmount(),
+              base.extraGuestSurchargeAmount(),
+              base.surchargeAmount(),
+              base.subtotalAmount(),
+              base.discountAmount(),
+              base.totalAmount(),
+              base.items());
+      given(pricing.calculateQuote(any())).willReturn(quote);
       AtomicReference<Booking> stored = new AtomicReference<>();
       given(bookings.findByCustomerIdAndIdempotencyKey(CUSTOMER_ID, key))
           .willAnswer(invocation -> Optional.ofNullable(stored.get()));
       given(bookings.add(any(Booking.class)))
           .willAnswer(
               invocation -> {
-                Booking b = invocation.getArgument(0);
-                stored.set(b);
-                return b;
+                Booking booking = invocation.getArgument(0);
+                stored.set(booking);
+                return booking;
               });
-
-      CreateBookingCommand firstCommand =
+      var command =
           new CreateBookingCommand(
               CUSTOMER_ID,
               HOTEL_ID,
-              LocalDate.of(2026, 11, 10),
-              LocalDate.of(2026, 11, 12),
+              base.checkIn(),
+              base.checkOut(),
               null,
               null,
               new ContactInput("Nguyễn Văn Đặt", "booker@example.com", "0912345678"),
               null,
-              List.of(
-                  new BookingItemInput(ROOM_TYPE_ID, 1, 2, 0),
-                  new BookingItemInput(secondRoomTypeId, 1, 2, 1)),
-              4_000_000L,
+              List.of(new BookingItemInput(ROOM_TYPE_ID, 1, 2, 1)),
+              base.totalAmount(),
               key);
-      CreateBookingCommand reorderedRetry =
+      var retry =
           new CreateBookingCommand(
               CUSTOMER_ID,
               HOTEL_ID,
-              LocalDate.of(2026, 11, 10),
-              LocalDate.of(2026, 11, 12),
+              base.checkIn(),
+              base.checkOut(),
+              base.standardCheckInTime(),
+              base.standardCheckOutTime(),
+              command.booker(),
               null,
-              null,
-              new ContactInput("Nguyễn Văn Đặt", "booker@example.com", "0912345678"),
-              null,
-              List.of(
-                  new BookingItemInput(secondRoomTypeId, 1, 2, 1),
-                  new BookingItemInput(ROOM_TYPE_ID, 1, 2, 0)),
-              4_000_000L,
+              command.items(),
+              base.totalAmount(),
               key);
 
       // When
-      BookingDetailResult first = createBookingService.execute(firstCommand);
-      BookingDetailResult replay = createBookingService.execute(reorderedRetry);
+      BookingDetailResult first = createBookingService.execute(command);
+      BookingDetailResult replay = createBookingService.execute(retry);
 
       // Then
       assertEquals(first.id(), replay.id());
+      org.mockito.Mockito.verify(bookings, org.mockito.Mockito.times(1)).add(any(Booking.class));
+      org.mockito.Mockito.verify(pricing, org.mockito.Mockito.times(1)).calculateQuote(any());
       org.mockito.Mockito.verify(inventory, org.mockito.Mockito.times(1)).hold(any(Booking.class));
     }
 

@@ -4,6 +4,7 @@ import com.team.hotelbooking.booking.application.command.CreateBookingCommand;
 import com.team.hotelbooking.booking.application.command.CreateBookingCommand.BookingItemInput;
 import com.team.hotelbooking.booking.application.command.CreateBookingCommand.ContactInput;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -23,7 +24,11 @@ public record CreateBookingRequest(
     @NotNull(message = "Thông tin người đặt không được để trống.") @Valid ContactRequest booker,
     @Valid ContactRequest guest,
     @NotEmpty(message = "Danh sách hạng mục đặt phòng không được để trống.")
-        List<@Valid BookingItemRequest> items,
+        @Size(max = 1, message = "Mỗi đơn đặt phòng chỉ được chọn một hạng phòng.")
+        List<
+                @NotNull(message = "Hạng mục đặt phòng không được để trống.") @Valid
+                BookingItemRequest>
+            items,
     @Min(value = 1, message = "Tổng báo giá xác nhận phải lớn hơn 0.") Long quotedTotalAmount,
     @Size(max = 30) String voucherCode) {
   public CreateBookingRequest(
@@ -63,7 +68,9 @@ public record CreateBookingRequest(
 
   public record BookingItemRequest(
       @NotNull(message = "Mã loại phòng không được để trống.") UUID roomTypeId,
-      @Min(value = 1, message = "Số lượng phòng phải từ 1 trở lên.") int quantity,
+      @Min(value = 1, message = "Số lượng phòng phải từ 1 trở lên.")
+          @Max(value = 1, message = "Mỗi đơn đặt phòng chỉ được đặt một phòng.")
+          int quantity,
       @Min(value = 1, message = "Số lượng người lớn phải từ 1 trở lên.") int adults,
       @Min(value = 0, message = "Số lượng trẻ em không được âm.") int children) {
 

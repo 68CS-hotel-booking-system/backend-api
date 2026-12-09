@@ -35,7 +35,11 @@ public final class ListNightlyRatesService implements ListNightlyRatesUseCase {
 
   @Override
   public List<RoomTypeNightlyRatesResult> execute(ListNightlyRatesQuery query) {
-    NightlyPriceResolver.validateStay(query.checkIn(), query.checkOut(), BusinessTime.today(clock));
+    NightlyPriceResolver.validateStay(
+        query.checkIn(),
+        query.checkOut(),
+        BusinessTime.today(clock),
+        BusinessTime.earliestBookableCheckInDate(clock));
     if (query.roomTypeIds().isEmpty()) {
       return List.of();
     }

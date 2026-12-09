@@ -295,6 +295,11 @@ public final class CreateBookingService implements CreateBookingUseCase {
         || command.items().stream().anyMatch(i -> i == null || i.roomTypeId() == null)) {
       throw new BookingException(BookingErrorCode.VALIDATION_FAILED);
     }
+    if (command.items().size() != 1 || command.items().getFirst().quantity() != 1) {
+      throw new BookingException(
+          BookingErrorCode.VALIDATION_FAILED,
+          "Mỗi đơn đặt phòng chỉ được đặt đúng một phòng thuộc một hạng phòng.");
+    }
   }
 
   private AccountSnapshot loadVerifiedCustomer(UUID customerId) {

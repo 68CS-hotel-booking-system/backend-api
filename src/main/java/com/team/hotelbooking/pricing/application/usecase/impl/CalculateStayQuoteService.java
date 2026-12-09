@@ -56,6 +56,9 @@ public final class CalculateStayQuoteService implements CalculateStayQuoteUseCas
     if (query.items() == null || query.items().isEmpty()) {
       throw PricingException.invalidQuoteRequest("Danh sách hạng mục phòng không được để trống.");
     }
+    if (query.items().size() != 1) {
+      throw PricingException.invalidQuoteRequest("Mỗi báo giá chỉ được chọn một hạng phòng.");
+    }
 
     HotelPricingSnapshot hotel =
         pricingHotelPort
@@ -110,7 +113,7 @@ public final class CalculateStayQuoteService implements CalculateStayQuoteUseCas
       List<NightlyPrice> nightlyPrices = resolution.nightlyPrices();
       long singleRoomNightsSum = resolution.totalAmount();
 
-      long itemRoomSubtotal = item.quantity() * singleRoomNightsSum;
+      long itemRoomSubtotal = singleRoomNightsSum;
 
       itemQuotes.add(
           new ItemQuote(
@@ -168,26 +171,26 @@ public final class CalculateStayQuoteService implements CalculateStayQuoteUseCas
   }
 
   private void validateDates(LocalDate checkIn, LocalDate checkOut) {
-    NightlyPriceResolver.validateStay(checkIn, checkOut, BusinessTime.today(clock));
+    NightlyPriceResolver.validateStay(
+        checkIn,
+        checkOut,
+        BusinessTime.today(clock),
+        BusinessTime.earliestBookableCheckInDate(clock));
   }
 
   private static void validateItemOccupancy(QuoteItemInput item, RoomTypePricingSnapshot roomType) {
-    if (item.quantity() < 1) {
-      throw PricingException.invalidOccupancy("Số lượng phòng phải lớn hơn hoặc bằng 1.");
+    if (item.quantity() != 1) {
+      throw PricingException.invalidOccupancy("Mỗi báo giá chỉ được tính cho đúng một phòng.");
     }
-    if (item.adults() < item.quantity()) {
+    if (item.adults() < 1) {
       throw PricingException.invalidOccupancy("Mỗi phòng phải có ít nhất 1 người lớn.");
     }
     if (item.children() < 0) {
       throw PricingException.invalidOccupancy("Số lượng trẻ em không được âm.");
     }
-    long maxAdultsAllowed = (long) item.quantity() * roomType.maxAdults();
-    long maxChildrenAllowed = (long) item.quantity() * roomType.maxChildren();
-    long maxTotalAllowed = (long) item.quantity() * roomType.maxOccupancy();
-
-    if (item.adults() > maxAdultsAllowed
-        || item.children() > maxChildrenAllowed
-        || ((long) item.adults() + item.children()) > maxTotalAllowed) {
+    if (item.adults() > roomType.maxAdults()
+        || item.children() > roomType.maxChildren()
+        || ((long) item.adults() + item.children()) > roomType.maxOccupancy()) {
       throw PricingException.invalidOccupancy(
           "Số lượng khách vượt quá sức chứa tối đa của loại phòng.");
     }

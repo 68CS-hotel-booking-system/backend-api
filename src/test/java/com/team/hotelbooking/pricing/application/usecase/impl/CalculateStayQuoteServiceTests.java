@@ -113,40 +113,80 @@ class CalculateStayQuoteServiceTests {
     }
 
     @Test
-    @DisplayName("Cộng nhiều hạng mục theo số phòng nhân tổng giá đêm, trẻ em không làm tăng giá")
-    void shouldSumMultipleItemsWithinCombinedCapacityWithoutSurcharges() {
-      LocalDate checkIn = LocalDate.of(2026, 11, 10);
+    @DisplayName("Cho phép báo giá trong ngày lúc 17:00 VN nhưng từ chối lúc 22:00 VN")
+    void shouldEnforceSameDayCutoffAt2200VietnamTime() {
+      LocalDate today = LocalDate.of(2026, 12, 9);
+      LocalDate tomorrow = LocalDate.of(2026, 12, 10);
+
       given(pricingHotelPort.findActiveHotel(HOTEL_ID))
           .willReturn(
               Optional.of(
-                  new HotelPricingSnapshot(HOTEL_ID, LocalTime.of(15, 0), LocalTime.of(11, 0))));
+                  new HotelPricingSnapshot(HOTEL_ID, LocalTime.of(14, 0), LocalTime.of(12, 0))));
       given(pricingHotelPort.findActiveRoomType(DELUXE_ID, HOTEL_ID))
           .willReturn(
               Optional.of(
-                  new RoomTypePricingSnapshot(DELUXE_ID, HOTEL_ID, "Deluxe", 2, 2, 3, 1_000_000L)));
-      given(roomRateRepository.findDailyAmounts(DELUXE_ID, checkIn, checkIn.plusDays(1)))
-          .willReturn(Map.of(checkIn, 800_000L));
+                  new RoomTypePricingSnapshot(
+                      DELUXE_ID, HOTEL_ID, "Deluxe King", 2, 0, 2, 1_000_000L)));
+      given(roomRateRepository.findDailyAmounts(DELUXE_ID, today, today)).willReturn(Map.of());
 
-      StayQuoteResult result =
-          service.execute(
+      CalculateStayQuoteService beforeCutoff =
+          new CalculateStayQuoteService(
+              pricingHotelPort,
+              roomRateRepository,
+              Clock.fixed(Instant.parse("2026-12-09T10:00:00Z"), ZoneOffset.UTC));
+      StayQuoteResult ok =
+          beforeCutoff.execute(
               new CalculateStayQuoteQuery(
                   HOTEL_ID,
-                  checkIn,
-                  checkIn.plusDays(2),
-                  LocalTime.of(4, 0),
-                  LocalTime.of(23, 0),
-                  List.of(
-                      new QuoteItemInput(DELUXE_ID, 2, 3, 3),
-                      new QuoteItemInput(DELUXE_ID, 1, 1, 0))));
+                  today,
+                  tomorrow,
+                  null,
+                  null,
+                  List.of(new QuoteItemInput(DELUXE_ID, 1, 2, 0))));
+      assertEquals(today, ok.checkIn());
+      assertEquals(tomorrow, ok.checkOut());
 
-      assertEquals(5_400_000L, result.totalAmount());
-      assertEquals(result.subtotalAmount(), result.totalAmount());
-      assertEquals(0L, result.discountAmount());
-      assertEquals(0L, result.surchargeAmount());
-      assertEquals(3_600_000L, result.items().get(0).subtotalAmount());
-      assertEquals(1_800_000L, result.items().get(1).subtotalAmount());
-      assertEquals(LocalTime.of(15, 0), result.standardCheckInTime());
-      assertEquals(LocalTime.of(11, 0), result.standardCheckOutTime());
+      CalculateStayQuoteService afterCutoff =
+          new CalculateStayQuoteService(
+              pricingHotelPort,
+              roomRateRepository,
+              Clock.fixed(Instant.parse("2026-12-09T15:00:00Z"), ZoneOffset.UTC));
+      PricingException error =
+          assertThrows(
+              PricingException.class,
+              () ->
+                  afterCutoff.execute(
+                      new CalculateStayQuoteQuery(
+                          HOTEL_ID,
+                          today,
+                          tomorrow,
+                          null,
+                          null,
+                          List.of(new QuoteItemInput(DELUXE_ID, 1, 2, 0)))));
+      assertEquals(PricingErrorCode.INVALID_DATE_RANGE, error.code());
+    }
+
+    @Test
+    @DisplayName("Từ chối báo giá nhiều hạng mục trước khi truy vấn giá hoặc khách sạn")
+    void shouldRejectQuoteWhenMultipleItemsAreRequested() {
+      // Given
+      LocalDate checkIn = LocalDate.of(2026, 11, 10);
+      var query =
+          new CalculateStayQuoteQuery(
+              HOTEL_ID,
+              checkIn,
+              checkIn.plusDays(2),
+              null,
+              null,
+              List.of(
+                  new QuoteItemInput(DELUXE_ID, 1, 1, 0), new QuoteItemInput(DELUXE_ID, 1, 1, 0)));
+
+      // When
+      PricingException error = assertThrows(PricingException.class, () -> service.execute(query));
+
+      // Then
+      assertEquals(PricingErrorCode.INVALID_QUOTE_REQUEST, error.code());
+      org.mockito.Mockito.verifyNoInteractions(pricingHotelPort, roomRateRepository);
     }
 
     @Test
@@ -178,7 +218,7 @@ class CalculateStayQuoteServiceTests {
               checkOut,
               null,
               null,
-              List.of(new QuoteItemInput(DELUXE_ID, 2, 4, 0)));
+              List.of(new QuoteItemInput(DELUXE_ID, 1, 2, 1)));
 
       // When
       StayQuoteResult result = service.execute(query);
@@ -190,11 +230,11 @@ class CalculateStayQuoteServiceTests {
       assertEquals(LocalTime.of(12, 0), result.standardCheckOutTime());
       assertEquals(LocalTime.of(14, 0), result.expectedCheckInTime());
       assertEquals(LocalTime.of(12, 0), result.expectedCheckOutTime());
-      assertEquals(3_600_000L, result.roomSubtotalAmount());
+      assertEquals(1_800_000L, result.roomSubtotalAmount());
       assertEquals(0L, result.surchargeAmount());
-      assertEquals(3_600_000L, result.subtotalAmount());
+      assertEquals(1_800_000L, result.subtotalAmount());
       assertEquals(0L, result.discountAmount());
-      assertEquals(3_600_000L, result.totalAmount());
+      assertEquals(1_800_000L, result.totalAmount());
       assertEquals(1, result.items().size());
       assertEquals(2, result.items().get(0).nightlyPrices().size());
       assertEquals(800_000L, result.items().get(0).nightlyPrices().get(0).unitPrice());
