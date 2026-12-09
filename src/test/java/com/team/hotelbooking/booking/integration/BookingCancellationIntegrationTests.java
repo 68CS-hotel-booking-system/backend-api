@@ -360,22 +360,25 @@ class BookingCancellationIntegrationTests {
   }
 
   @Test
-  void manualRefundRequiresActualAdminAndReferenceAndRecordsHistoryAndNetCash() throws Exception {
+  void manualRefundRequiresActualAdminAndAllowsDirectCompletionRecordingHistoryAndNetCash()
+      throws Exception {
     UUID id = paidBooking();
     paidCancel(id).andExpect(status().isOk());
     UUID refund = refund(id);
-    process(refund, owner, "HOTEL_OWNER", "PROCESSING", 0, null).andExpect(status().isForbidden());
-    process(refund, customer, "ADMIN", "PROCESSING", 0, null).andExpect(status().isForbidden());
-    process(refund, admin, "ADMIN", "COMPLETED", 0, "abc").andExpect(status().isConflict());
-    process(refund, admin, "ADMIN", "PROCESSING", 0, null)
+    process(refund, owner, "HOTEL_OWNER", "COMPLETED", 0, null).andExpect(status().isForbidden());
+    process(refund, customer, "ADMIN", "COMPLETED", 0, null).andExpect(status().isForbidden());
+    mvc.perform(
+            post("/api/v1/admin/refunds/" + refund + "/actions")
+                .with(actor(admin, "ADMIN"))
+                .contentType("application/json")
+                .content("{\"status\":\"COMPLETED\",\"expectedVersion\":0}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.version").value(1));
-    process(refund, admin, "ADMIN", "COMPLETED", 1, null).andExpect(status().isBadRequest());
-    String reference = "REF-" + UUID.randomUUID();
-    process(refund, admin, "ADMIN", "COMPLETED", 1, reference)
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.history.length()").value(2));
-    process(refund, admin, "ADMIN", "COMPLETED", 1, reference).andExpect(status().isConflict());
+        .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+        .andExpect(jsonPath("$.data.version").value(1))
+        .andExpect(jsonPath("$.data.settlementReference").isNotEmpty())
+        .andExpect(jsonPath("$.data.history.length()").value(1));
+    process(refund, admin, "ADMIN", "COMPLETED", 0, null).andExpect(status().isConflict());
+    process(refund, admin, "ADMIN", "COMPLETED", 1, null).andExpect(status().isConflict());
     mvc.perform(get("/api/v1/me/refunds/" + refund).with(actor(customer, "CUSTOMER")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.status").value("COMPLETED"))
