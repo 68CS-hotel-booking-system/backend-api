@@ -1,8 +1,9 @@
 package com.team.hotelbooking.media.infrastructure.integration;
 
-import com.team.hotelbooking.media.application.port.ImageInspector;
+import com.team.hotelbooking.media.application.port.WebpEncoder;
 import com.team.hotelbooking.media.domain.exception.MediaErrorCode;
 import com.team.hotelbooking.media.domain.exception.MediaException;
+import dev.matrixlab.webp4j.WebPCodec;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -15,21 +16,29 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
-public class ImageIoInspector implements ImageInspector {
+public final class ImageIoWebpEncoder implements WebpEncoder {
 
+  private static final int WEBP_MAX_DIMENSION = 16383;
   private final long maxPixels;
+  private final int quality;
 
-  public ImageIoInspector(@Value("${media.upload.max-pixels:16000000}") long maxPixels) {
+  public ImageIoWebpEncoder(
+      @Value("${media.upload.max-pixels:16000000}") long maxPixels,
+      @Value("${media.upload.webp-quality:80}") int quality) {
 
     if (maxPixels <= 0) {
       throw new IllegalArgumentException("media.upload.max-pixels phải lớn hơn 0.");
     }
 
+    if (quality < 1 || quality > 100) {
+      throw new IllegalArgumentException("media.upload.webp-quality phải từ 1 đến 100.");
+    }
     this.maxPixels = maxPixels;
+    this.quality = quality;
   }
 
   @Override
-  public ImageInfo inspect(byte[] content) {
+  public byte[] encode(byte[] content) {
     try (MemoryCacheImageInputStream input =
         new MemoryCacheImageInputStream(new ByteArrayInputStream(content))) {
 
@@ -46,18 +55,19 @@ public class ImageIoInspector implements ImageInspector {
 
         String format = reader.getFormatName().toUpperCase(Locale.ROOT);
 
-        ImageInfo info =
-            switch (format) {
-              case "JPEG", "JPG" -> new ImageInfo("image/jpeg", "jpg");
-              case "PNG" -> new ImageInfo("image/png", "png");
-              case "WEBP" -> new ImageInfo("image/webp", "webp");
-              default -> throw unsupported();
-            };
+        boolean jpeg = format.equals("JPEG") || format.equals("JPG");
+        if (!jpeg && !format.equals("PNG") && !format.equals("WEBP")) {
+          throw unsupported();
+        }
 
         int width = reader.getWidth(0);
         int height = reader.getHeight(0);
 
-        if (width <= 0 || height <= 0 || (long) width * height > maxPixels) {
+        if (width <= 0
+            || height <= 0
+            || width > WEBP_MAX_DIMENSION
+            || height > WEBP_MAX_DIMENSION
+            || (long) width * height > maxPixels) {
           throw new MediaException(
               MediaErrorCode.VALIDATION_FAILED, "Kích thước ảnh không hợp lệ hoặc quá lớn.");
         }
@@ -68,14 +78,27 @@ public class ImageIoInspector implements ImageInspector {
           throw unsupported();
         }
 
-        decoded.flush();
-
-        return info;
+        try {
+          if (format.equals("WEBP")) {
+            return content;
+          }
+          return encodeWebp(jpeg ? JpegOrientation.apply(decoded, content) : decoded);
+        } finally {
+          decoded.flush();
+        }
       } finally {
         reader.dispose();
       }
-    } catch (IOException exception) {
+    } catch (IOException | IllegalArgumentException exception) {
       throw unsupported();
+    }
+  }
+
+  private byte[] encodeWebp(BufferedImage image) {
+    try {
+      return WebPCodec.encodeImage(image, quality);
+    } catch (IOException exception) {
+      throw new IllegalStateException("Không thể nén ảnh sang WebP.", exception);
     }
   }
 

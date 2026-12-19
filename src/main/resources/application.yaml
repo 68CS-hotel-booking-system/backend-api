@@ -75,6 +75,7 @@ media:
   upload:
     max-bytes: 5242880
     max-pixels: 16000000
+    webp-quality: ${MEDIA_UPLOAD_WEBP_QUALITY:80}
   access:
     ttl: PT5M
   cleanup:
