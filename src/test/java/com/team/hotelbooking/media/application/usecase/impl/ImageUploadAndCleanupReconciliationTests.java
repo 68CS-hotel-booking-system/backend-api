@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.team.hotelbooking.media.application.command.UploadHotelImageCommand;
 import com.team.hotelbooking.media.application.port.HotelImageAccess;
-import com.team.hotelbooking.media.application.port.ImageInspector;
 import com.team.hotelbooking.media.application.port.ObjectStorage;
 import com.team.hotelbooking.media.application.port.ObjectStorageException;
 import com.team.hotelbooking.media.domain.model.MediaCleanupTask;
@@ -80,7 +79,7 @@ class ImageUploadAndCleanupReconciliationTests {
             mediaRepo,
             taskRepo,
             org.mockito.Mockito.mock(HotelImageAccess.class),
-            bytes -> new ImageInspector.ImageInfo("image/png", "png"),
+            bytes -> bytes,
             storage,
             clock,
             "nfr-bucket",
