@@ -1,8 +1,8 @@
 package com.team.hotelbooking.media.infrastructure.config;
 
 import com.team.hotelbooking.media.application.port.HotelImageAccess;
-import com.team.hotelbooking.media.application.port.ImageInspector;
 import com.team.hotelbooking.media.application.port.ObjectStorage;
+import com.team.hotelbooking.media.application.port.WebpEncoder;
 import com.team.hotelbooking.media.application.usecase.AttachRoomTypeImageUseCase;
 import com.team.hotelbooking.media.application.usecase.GetHotelImagesUseCase;
 import com.team.hotelbooking.media.application.usecase.GetMediaAccessUseCase;
@@ -48,7 +48,7 @@ public class MediaConfig {
       JpaMediaCleanupTaskRepositoryAdapter cleanupTaskAdapter,
       UserAvatarRepository avatars,
       HotelImageAccess hotels,
-      ImageInspector inspector,
+      WebpEncoder encoder,
       ObjectStorage storage,
       Clock clock,
       PlatformTransactionManager transactionManager,
@@ -157,7 +157,7 @@ public class MediaConfig {
         committedRepository,
         committedCleanupTasks,
         hotels,
-        inspector,
+        encoder,
         storage,
         clock,
         bucket,

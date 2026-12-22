@@ -3,8 +3,8 @@ package com.team.hotelbooking.media.application.usecase.impl;
 import com.team.hotelbooking.media.application.command.UploadHotelImageCommand;
 import com.team.hotelbooking.media.application.command.UploadUserAvatarCommand;
 import com.team.hotelbooking.media.application.port.HotelImageAccess;
-import com.team.hotelbooking.media.application.port.ImageInspector;
 import com.team.hotelbooking.media.application.port.ObjectStorage;
+import com.team.hotelbooking.media.application.port.WebpEncoder;
 import com.team.hotelbooking.media.application.result.MediaResult;
 import com.team.hotelbooking.media.application.usecase.UploadHotelImageUseCase;
 import com.team.hotelbooking.media.application.usecase.UploadUserAvatarUseCase;
@@ -25,11 +25,12 @@ import java.util.UUID;
 public final class ImageUploadService implements UploadHotelImageUseCase, UploadUserAvatarUseCase {
 
   private static final Duration DEFAULT_CLEANUP_GRACE_WINDOW = Duration.ofSeconds(38);
+  private static final String WEBP_CONTENT_TYPE = "image/webp";
 
   private final MediaRepository media;
   private final MediaCleanupTaskRepository cleanupTasks;
   private final HotelImageAccess hotels;
-  private final ImageInspector inspector;
+  private final WebpEncoder encoder;
   private final ObjectStorage storage;
   private final Clock clock;
   private final String bucket;
@@ -39,7 +40,7 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
   public ImageUploadService(
       MediaRepository media,
       HotelImageAccess hotels,
-      ImageInspector inspector,
+      WebpEncoder encoder,
       ObjectStorage storage,
       Clock clock,
       String bucket,
@@ -48,7 +49,7 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
         media,
         null,
         hotels,
-        inspector,
+        encoder,
         storage,
         clock,
         bucket,
@@ -60,7 +61,7 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
       MediaRepository media,
       MediaCleanupTaskRepository cleanupTasks,
       HotelImageAccess hotels,
-      ImageInspector inspector,
+      WebpEncoder encoder,
       ObjectStorage storage,
       Clock clock,
       String bucket,
@@ -70,7 +71,7 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
     this.media = media;
     this.cleanupTasks = cleanupTasks;
     this.hotels = hotels;
-    this.inspector = inspector;
+    this.encoder = encoder;
     this.storage = storage;
     this.clock = clock;
     this.bucket = bucket;
@@ -108,14 +109,17 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
       throw new MediaException(MediaErrorCode.PAYLOAD_TOO_LARGE);
     }
 
-    ImageInspector.ImageInfo info = inspector.inspect(content);
+    byte[] webp = encoder.encode(content);
+    if (webp.length > maxBytes) {
+      throw new MediaException(MediaErrorCode.PAYLOAD_TOO_LARGE);
+    }
 
     UUID id = UUID.randomUUID();
     Instant now = clock.instant();
 
     boolean avatar = hotelId == null;
     String prefix = avatar ? "users/" + actorId + "/avatars/" : "hotels/" + hotelId + "/images/";
-    String key = prefix + id + "." + info.extension();
+    String key = prefix + id + ".webp";
 
     MediaObject pending =
         new MediaObject(
@@ -124,9 +128,9 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
             bucket,
             key,
             filename(originalFilename),
-            info.contentType(),
-            content.length,
-            sha256(content),
+            WEBP_CONTENT_TYPE,
+            webp.length,
+            sha256(webp),
             avatar ? MediaObject.Purpose.USER_IMAGE : MediaObject.Purpose.HOTEL_IMAGE,
             hotelId,
             MediaObject.Status.PENDING,
@@ -137,7 +141,7 @@ public final class ImageUploadService implements UploadHotelImageUseCase, Upload
     media.add(pending);
 
     try {
-      storage.upload(key, content, info.contentType());
+      storage.upload(key, webp, WEBP_CONTENT_TYPE);
       media.markReady(id);
 
       return MediaResult.from(pending.ready());
